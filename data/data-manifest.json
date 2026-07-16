@@ -1,0 +1,19 @@
+{
+    "source":  {
+                   "file":  "国际物流全链路Excel看板_v12_all_sheets_filter.xlsx",
+                   "sha256":  "2228696119F5115F2E0F286E580396768DF4DAC646055F6D063DDAFFC4F8897C",
+                   "sheet":  "RawData",
+                   "rows":  10500,
+                   "columns":  49,
+                   "access":  "read-only"
+               },
+    "outputs":  {
+                    "csv":  "data/shipments_10500.csv",
+                    "sqlite":  "data/logistics_training.sqlite",
+                    "sample":  "data/mock/excel_mock_data.js",
+                    "schema":  "data/create_logistics_training.sql",
+                    "sampleRows":  200,
+                    "sampleSeed":  20260714
+                },
+    "generatedAtUtc":  "2026-07-14T13:24:41.7195056Z"
+}

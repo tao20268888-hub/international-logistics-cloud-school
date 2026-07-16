@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>云学堂 30 课完整验收</title>
+  <style>
+    :root{color-scheme:dark;font-family:"Noto Sans SC",Arial,sans-serif;background:#080d20;color:#eaf0ff}*{box-sizing:border-box}body{margin:0;padding:26px}.shell{max-width:1220px;margin:auto}.heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.heading h1{margin:0;font-size:25px}.heading p{max-width:760px;color:#94a5c4;line-height:1.7}.heading button{border:0;border-radius:8px;background:#2c8fe7;color:white;padding:10px 15px;font-weight:700}.summary{margin:20px 0;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.summary div,.log-panel{border:1px solid rgba(151,174,225,.2);border-radius:11px;background:#111a33;padding:15px}.summary b{display:block;font-size:23px}.summary span{font-size:11px;color:#8fa1c2}.log-panel h2{font-size:15px;margin:0 0 10px}.log{display:grid;gap:7px;max-height:340px;overflow:auto}.item{border-left:3px solid #45658f;background:#0c152d;padding:8px 10px;font-size:12px;line-height:1.5}.item.pass{border-color:#32d0a0}.item.fail{border-color:#ff6b7d}.school-frame{display:block;width:100%;height:760px;margin-top:18px;border:1px solid rgba(151,174,225,.25);border-radius:12px;background:white}.note{font-size:11px;color:#8395b7}@media(max-width:760px){body{padding:15px}.heading{align-items:flex-start;flex-direction:column}.summary{grid-template-columns:repeat(2,1fr)}.school-frame{height:650px}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="heading"><div><h1>30 课 · 真实浏览器全量验收</h1><p>自动完成 SQL 10 课、Excel 10 课、BI 10 课共 90 道练习，并验证统一课程模型、逐课解锁、作品检查点、刷新持久化、30/30 进度和 375px 移动端宽度。</p></div><button id="run-tests" type="button">重新运行验收</button></div>
+    <section class="summary"><div><b id="passed-count">0</b><span>检查通过</span></div><div><b id="lesson-count">0 / 30</b><span>课程完成</span></div><div><b id="failed-count">0</b><span>失败</span></div><div><b id="test-status">准备中</b><span>整体状态</span></div></section>
+    <section class="log-panel"><h2>验收记录</h2><div class="log" id="test-log"></div></section>
+    <p class="note">验收使用独立浏览器存储，不会修改正式学习进度。必须通过 HTTP 地址打开。</p>
+    <iframe class="school-frame" id="school-frame" title="被验收的国际物流云学堂"></iframe>
+  </main>
+  <script src="curriculum-acceptance.js"></script>
+</body>
+</html>
