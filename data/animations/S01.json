@@ -1,0 +1,17 @@
+{
+  "lessonId": "S01",
+  "title": "用 WHERE 筛选延误运单",
+  "totalDuration": 81,
+  "scenes": [
+    { "sceneId": 1, "name": "开场", "startTime": 0, "duration": 5, "narration": "今天我们用 SQL 从 10,500 条真实国际物流运单中，找出需要优先跟进的延误记录。", "visual": { "type": "text-overlay", "content": "S01：用 WHERE 筛选延误运单", "style": "title" } },
+    { "sceneId": 2, "name": "展示数据表", "startTime": 5, "duration": 10, "narration": "这是运单数据中的真实字段。IsDelayed 等于 1，表示这票运单已经发生延误。", "visual": { "type": "table-preview", "headers": ["ShipmentID", "Carrier", "Route", "IsDelayed", "DelayHours"], "rows": [["SHP000014", "FedEx", "EU-NA", "1", "26.5"], ["SHP000021", "Kuehne+Nagel", "Trans-pacific", "1", "10.1"], ["SHP000022", "FedEx", "Trans-pacific", "1", "1.4"], ["SHP000025", "DHL", "Africa-Line", "1", "8.5"], ["SHP000026", "DB Schenker", "GBA", "1", "29.1"]], "highlight": ["IsDelayed"] } },
+    { "sceneId": 3, "name": "选择业务字段", "startTime": 15, "duration": 8, "narration": "先选择晨会需要的业务字段：运单号、承运商和延误时长。", "visual": { "type": "typing", "target": "code-display", "text": "SELECT ShipmentID, Carrier, DelayHours\n", "typingSpeed": 50, "highlightAfter": ["SELECT"] } },
+    { "sceneId": 4, "name": "指定数据来源", "startTime": 23, "duration": 5, "narration": "再告诉数据库，这些字段来自 shipments 运单表。", "visual": { "type": "typing", "target": "code-display", "text": "FROM shipments\n", "typingSpeed": 50, "highlightAfter": ["FROM"] } },
+    { "sceneId": 5, "name": "用 WHERE 筛选", "startTime": 28, "duration": 15, "narration": "关键来了。WHERE 是筛选条件；IsDelayed 等于 1，只保留延误运单。它和 Excel 的筛选器是同一种业务思路。", "visual": { "type": "typing", "target": "code-display", "text": "WHERE IsDelayed = 1", "typingSpeed": 80, "highlightAfter": ["WHERE"], "emphasisAnimation": "pulse", "emphasisTarget": "WHERE IsDelayed = 1" } },
+    { "sceneId": 6, "name": "执行查询", "startTime": 43, "duration": 3, "narration": "现在执行查询，让真实数据库返回异常清单。", "visual": { "type": "click-button", "target": "anim-run-btn", "effect": "pulse" } },
+    { "sceneId": 7, "name": "读取异常结果", "startTime": 46, "duration": 12, "narration": "结果回来了。这里展示的是按延误时长排序后，最需要优先跟进的真实运单。", "visual": { "type": "show-results", "headers": ["ShipmentID", "Carrier", "DelayHours"], "rows": [["SHP000739", "DHL", "117.2"], ["SHP001229", "Geodis", "114.9"], ["SHP006759", "Geodis", "114.2"], ["SHP001118", "Panalpina", "111.2"], ["SHP010050", "Geodis", "107.2"]], "rowDelay": 200 } },
+    { "sceneId": 8, "name": "关注异常时长", "startTime": 58, "duration": 8, "narration": "注意第一票运单，延误了 117.2 小时，接近 5 天。这类异常就是运营晨会需要优先催办的对象。", "visual": { "type": "highlight-cell", "rowIndex": 0, "colIndex": 2, "effect": "pulse-red" } },
+    { "sceneId": 9, "name": "总结要点", "startTime": 66, "duration": 10, "narration": "总结一下：WHERE 把业务条件翻译为筛选条件。先选字段，再选表，最后写筛选条件。", "visual": { "type": "summary-card", "points": ["WHERE = 筛选条件，类似 Excel 筛选器", "IsDelayed = 1 表示延误运单", "SELECT … FROM … WHERE … 是可复核查询的基本结构"] } },
+    { "sceneId": 10, "name": "衔接到练习", "startTime": 76, "duration": 5, "narration": "现在轮到你了。请在真实 SQL 实验室完成下面 3 道练习，并把结果映射到延误清单模块。", "visual": { "type": "transition", "content": "现在，轮到你来筛选", "action": "show-exercises" } }
+  ]
+}

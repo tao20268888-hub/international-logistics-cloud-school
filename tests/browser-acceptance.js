@@ -2,6 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'il-cloud-school-browser-acceptance-v3';
+  const ANIMATION_KEY = 'il-animation-watch-browser-acceptance-v1';
   const frame = document.getElementById('school-frame');
   const logNode = document.getElementById('test-log');
   const passedNode = document.getElementById('passed-count');
@@ -36,7 +37,7 @@
   }
   function setInput(input, value) { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); }
   function click(doc, selector) { const node = doc.querySelector(selector); if (!node) throw new Error(`找不到元素：${selector}`); node.click(); return node; }
-  function testUrl() { return `../index.html?storageKey=${STORAGE_KEY}&acceptance=1&reload=${Date.now()}`; }
+  function testUrl() { return `../index.html?storageKey=${STORAGE_KEY}&animationStorageKey=${ANIMATION_KEY}&acceptance=1&reload=${Date.now()}`; }
   async function loadSchool() {
     frame.src = testUrl();
     await new Promise((resolve, reject) => {
@@ -77,7 +78,7 @@
 
   async function run() {
     passed = 0; failed = 0; updateSummary(); logNode.innerHTML = ''; statusNode.textContent = '运行中';
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ANIMATION_KEY);
     try {
       let context = await loadSchool();
       assert(location.protocol.startsWith('http'), '验收页通过 HTTP 运行');
@@ -91,6 +92,9 @@
       const callsBefore = context.diagnostics.getMetrics().openLessonCalls;
       click(context.doc, '#course-list [data-open-lesson="S01"]');
       assert(context.diagnostics.getMetrics().openLessonCalls - callsBefore === 1, '一次点击只触发一次课程打开事件');
+      await waitFor(() => !context.doc.querySelector('#animation-overlay').hidden, 'S01 首次进入显示动画教学');
+      click(context.doc, '#anim-skip-btn');
+      await waitFor(() => context.doc.querySelector('#view-sql').classList.contains('active'), '跳过 S01 动画后进入 SQL 实验室');
       assert(context.doc.querySelector('#sql-teaching').textContent.includes('本课目标'), 'S01 显示教学目标与知识讲解');
       await completeSqlLesson(context, 'S01');
       assert(context.diagnostics.lessonComplete('S01'), 'S01 三题完成后课程状态为已完成');

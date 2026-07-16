@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>S01 动画教学验收</title>
+  <style>
+    :root{color-scheme:dark;font-family:"Noto Sans SC",Arial,sans-serif;background:#080d20;color:#eaf0ff}*{box-sizing:border-box}body{margin:0;padding:26px}.shell{max-width:1120px;margin:auto}.heading{display:flex;justify-content:space-between;gap:16px;align-items:center}.heading h1{margin:0;font-size:24px}.heading p{color:#9aaccc;line-height:1.65}.heading button{border:0;border-radius:8px;padding:10px 15px;background:#338ee6;color:#fff;font-weight:700;cursor:pointer}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}.summary div,.panel{padding:14px;border:1px solid rgba(151,174,225,.2);border-radius:10px;background:#111a33}.summary b{display:block;font-size:22px}.summary span,.note{font-size:11px;color:#91a3c5}.log{display:grid;gap:7px;max-height:250px;overflow:auto}.item{border-left:3px solid #506a96;background:#0b152d;padding:8px 10px;font-size:12px;line-height:1.5}.item.pass{border-color:#37d4a2}.item.fail{border-color:#ff6e80}.school-frame{width:100%;height:720px;margin-top:18px;border:1px solid rgba(151,174,225,.25);border-radius:12px;background:#fff}@media(max-width:760px){body{padding:16px}.heading{align-items:flex-start;flex-direction:column}.summary{grid-template-columns:1fr}.school-frame{height:640px}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="heading"><div><h1>S01 动画教学 · 真实浏览器验收</h1><p>验证首次播放、播放控制、完成进入练习、刷新保留和已观看后直接进入实验室。</p></div><button id="run-tests" type="button">重新运行验收</button></div>
+    <section class="summary"><div><b id="passed-count">0</b><span>通过</span></div><div><b id="failed-count">0</b><span>失败</span></div><div><b id="test-status">准备中</b><span>整体状态</span></div></section>
+    <section class="panel"><div class="log" id="test-log"></div></section>
+    <p class="note">此页使用独立学习进度与动画观看记录，不会改动正式学习数据。请通过本地 HTTP 地址打开。</p>
+    <iframe class="school-frame" id="school-frame" title="被验收的国际物流云学堂"></iframe>
+  </main>
+  <script src="animation-acceptance.js"></script>
+</body>
+</html>

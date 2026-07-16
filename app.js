@@ -185,10 +185,14 @@ function renderLearningLoop() {
 function renderCurriculumDetail() {
   const course = courseById[detailCourseId]; if (!course) return;
   const opened = state.curriculumHints?.[course.id] || 0; const status = courseStatus(course.id);
+  const animationReady = Boolean(course.animation?.status === 'ready' && window.AnimationPlayer?.isScriptAvailable(course.id));
+  const animationWatched = animationReady && window.AnimationPlayer.hasWatched(course.id);
   const hints = course.practice.questions[0].hints.slice(0, opened).map((hint, index) => `<p class="detail-hint"><b>Level ${index + 1}</b>${escapeHtml(hint)}</p>`).join('');
   const criteria = course.checkpoint.criteria.map((item, index) => `<li><b>练习 ${index + 1}</b>${escapeHtml(item)}</li>`).join('');
   const action = `<button class="primary-button detail-start" data-course-start="${course.id}" ${isLessonUnlocked(course.id) || lessonComplete(course.id) ? '' : 'disabled'}>${isLessonUnlocked(course.id) || lessonComplete(course.id) ? '进入真实练习' : `完成 ${course.prerequisite} 后解锁`}</button>`;
-  $('#curriculum-detail').innerHTML = `<div class="curriculum-heading"><div><p class="eyebrow">UNIFIED COURSE MODEL · V2</p><h2>${course.id} · ${escapeHtml(course.title)}</h2><p>${escapeHtml(course.skill)} · ${status === 'done' ? '已完成 3/3' : '三题通过后计入进度'}</p></div><span class="tag ${course.type}">作品映射</span></div><div class="curriculum-grid"><article><span>物流业务情境</span><p>${escapeHtml(course.scenario)}</p></article><article><span>学习目标</span><p>${escapeHtml(course.objective)}</p></article><article><span>预期结果</span><p>${escapeHtml(course.expected)}</p></article><article class="module-map"><span>最终作品模块</span><p>${escapeHtml(course.checkpoint.module)}</p></article></div><div class="reproduction-checkpoint"><span>作品复现检查点</span><ol>${criteria}</ol></div><div class="curriculum-hints"><div><span>分级提示 · 练习 1</span>${hints || '<p class="hint-placeholder">先自己拆解业务目标；需要时再逐级展开提示。</p>'}</div><button class="hint-button" data-curriculum-hint="${course.id}" type="button">${opened < 3 ? `查看 Level ${opened + 1} 提示` : '已展示全部提示'}</button></div><div class="curriculum-action">${action}<small>动画：${course.animation.status === 'ready' ? '首批脚本已规划' : '后续动画步骤已预留统一脚本位置'}</small></div>`;
+  const animationAction = animationReady ? `<button class="secondary-button detail-animation" data-watch-animation="${course.id}" type="button">${animationWatched ? '重看动画演示' : '观看动画演示'}</button>` : '';
+  const animationLabel = animationReady ? (animationWatched ? '已观看，可随时重看' : 'S01 动画教学试行版已就绪') : (course.animation.status === 'ready' ? '动画脚本制作中' : '后续动画步骤已预留统一脚本位置');
+  $('#curriculum-detail').innerHTML = `<div class="curriculum-heading"><div><p class="eyebrow">UNIFIED COURSE MODEL · V2</p><h2>${course.id} · ${escapeHtml(course.title)}</h2><p>${escapeHtml(course.skill)} · ${status === 'done' ? '已完成 3/3' : '三题通过后计入进度'}</p></div><span class="tag ${course.type}">作品映射</span></div><div class="curriculum-grid"><article><span>物流业务情境</span><p>${escapeHtml(course.scenario)}</p></article><article><span>学习目标</span><p>${escapeHtml(course.objective)}</p></article><article><span>预期结果</span><p>${escapeHtml(course.expected)}</p></article><article class="module-map"><span>最终作品模块</span><p>${escapeHtml(course.checkpoint.module)}</p></article></div><div class="reproduction-checkpoint"><span>作品复现检查点</span><ol>${criteria}</ol></div><div class="curriculum-hints"><div><span>分级提示 · 练习 1</span>${hints || '<p class="hint-placeholder">先自己拆解业务目标；需要时再逐级展开提示。</p>'}</div><button class="hint-button" data-curriculum-hint="${course.id}" type="button">${opened < 3 ? `查看 Level ${opened + 1} 提示` : '已展示全部提示'}</button></div><div class="curriculum-action">${action}${animationAction}<small>动画：${animationLabel}</small></div>`;
 }
 function showCourseDetail(id, scroll = false) { if (!courseById[id]) return; detailCourseId = id; state.detailCourse = id; saveState(); renderCurriculumDetail(); if (scroll) $('#curriculum-detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function renderCourses() {
@@ -197,7 +201,8 @@ function renderCourses() {
   $('#course-list').innerHTML = visible.map(course => {
     const status = courseStatus(course.id);
     const statusLabel = { done: '✓ 已完成 3/3', progress: `◐ ${completedQuestions(course.id)}/3 已通过`, available: '实验室可进入', locked: `🔒 完成 ${course.prerequisite} 后解锁` }[status];
-    return `<article class="course-card ${course.type} ${status}" style="--card-color:${colorFor(course.type)}"><span class="course-code">${course.id} · ${escapeHtml(course.skill)}</span><h3>${escapeHtml(course.title)}</h3><p>${escapeHtml(course.scenario)}</p><small class="course-output">作品：${escapeHtml(course.checkpoint.module)}</small><footer><span>${statusLabel}</span><div><button data-show-course="${course.id}">课程卡</button><button data-open-lesson="${course.id}" ${status === 'locked' ? 'disabled' : ''}>练习 →</button></div></footer></article>`;
+    const animationBadge = course.animation?.status === 'ready' && window.AnimationPlayer?.isScriptAvailable(course.id) ? `<button class="course-animation-badge" data-watch-animation="${course.id}" type="button" aria-label="${window.AnimationPlayer.hasWatched(course.id) ? '重看' : '观看'} ${course.id} 动画演示" ${status === 'locked' ? 'disabled' : ''}>${window.AnimationPlayer.hasWatched(course.id) ? '◉ 动画已观看' : '▶ 动画演示'}</button>` : '';
+    return `<article class="course-card ${course.type} ${status}" style="--card-color:${colorFor(course.type)}"><span class="course-code">${course.id} · ${escapeHtml(course.skill)}</span><h3>${escapeHtml(course.title)}</h3><p>${escapeHtml(course.scenario)}</p><small class="course-output">作品：${escapeHtml(course.checkpoint.module)}</small>${animationBadge}<footer><span>${statusLabel}</span><div><button data-show-course="${course.id}">课程卡</button><button data-open-lesson="${course.id}" ${status === 'locked' ? 'disabled' : ''}>练习 →</button></div></footer></article>`;
   }).join('');
   renderCurriculumDetail();
 }
@@ -235,14 +240,34 @@ function openView(view, options = {}) {
   if (view === 'review') renderReviewBook();
   if (options.persist !== false) { state.currentView = view; saveState(); }
 }
-function openLesson(id, questionIndex = 0) {
+function enterLesson(id, questionIndex = 0, options = {}) {
   const course = courseById[id]; if (!course) return;
-  runtimeMetrics.openLessonCalls += 1;
-  if (!isLessonUnlocked(id) && !lessonComplete(id)) { toast(`请先完成 ${course.prerequisite} 的 3 道练习。`, 'warning'); return; }
   if (course.type === 'sql') { state.activeSql = id; state.sqlQuestion = questionIndex; openView('sql'); renderSqlLab(); }
   if (course.type === 'excel') { state.activeExcel = id; state.excelQuestion = questionIndex; openView('excel'); renderExcelLab(); }
   if (course.type === 'bi') { state.activeBi = id; state.biQuestion = questionIndex; openView('bi'); renderBiLab(); }
   state.lastLesson = id; saveState();
+  if (options.fromAnimation) window.animPlayer?.armPracticeReminder(() => toast('如果筛选逻辑还不清楚，可以重看本课动画演示。', 'warning'));
+}
+function playLessonAnimation(id, questionIndex = 0) {
+  const course = courseById[id]; if (!course) return false;
+  if (!isLessonUnlocked(id) && !lessonComplete(id)) { toast(`请先完成 ${course.prerequisite} 的 3 道练习。`, 'warning'); return false; }
+  const animationReady = Boolean(course.animation?.status === 'ready' && window.AnimationPlayer?.isScriptAvailable(id));
+  if (!animationReady) { toast('本课动画仍在制作中，请先进入练习。', 'warning'); return false; }
+  window.animPlayer = window.animPlayer || new window.AnimationPlayer();
+  window.animPlayer.play(id, () => enterLesson(id, questionIndex, { fromAnimation: true }));
+  return true;
+}
+function openLesson(id, questionIndex = 0, options = {}) {
+  const course = courseById[id]; if (!course) return;
+  runtimeMetrics.openLessonCalls += 1;
+  if (!isLessonUnlocked(id) && !lessonComplete(id)) { toast(`请先完成 ${course.prerequisite} 的 3 道练习。`, 'warning'); return; }
+  const animationReady = Boolean(course.animation?.status === 'ready' && window.AnimationPlayer?.isScriptAvailable(id));
+  const shouldWatch = animationReady && (options.forceAnimation || !window.AnimationPlayer.hasWatched(id));
+  if (shouldWatch) {
+    playLessonAnimation(id, questionIndex);
+    return;
+  }
+  enterLesson(id, questionIndex, options);
 }
 function startMistakeReview(key) {
   const item = state.mistakes[key]; if (!item) return;
@@ -446,6 +471,7 @@ function bindEvents() {
   if (eventsBound) return; eventsBound = true;
   document.addEventListener('click', event => {
     const viewLink = event.target.closest('[data-view-link]'); if (viewLink?.dataset.viewLink) { event.preventDefault(); openView(viewLink.dataset.viewLink); return; }
+    const animationButton = event.target.closest('[data-watch-animation]'); if (animationButton?.dataset.watchAnimation) { event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation(); playLessonAnimation(animationButton.dataset.watchAnimation); return; }
     const lessonButton = event.target.closest('[data-open-lesson]'); if (lessonButton?.dataset.openLesson) { event.preventDefault(); openLesson(lessonButton.dataset.openLesson); return; }
     const startButton = event.target.closest('[data-course-start]'); if (startButton?.dataset.courseStart) { event.preventDefault(); openLesson(startButton.dataset.courseStart); return; }
     const detailButton = event.target.closest('[data-show-course]'); if (detailButton?.dataset.showCourse) { event.preventDefault(); showCourseDetail(detailButton.dataset.showCourse, true); return; }
@@ -479,6 +505,7 @@ function init() {
   state.studyStreak = { current: 0, best: 0, lastDate: null, activeDates: [], ...(state.studyStreak && typeof state.studyStreak === 'object' ? state.studyStreak : {}) };
   Object.values(state.mistakes || {}).forEach(item => { item.status = reviewStatus(item); item.reviewed = item.status === 'mastered'; });
   bindEvents(); renderSqlLab(); renderExcelLab(); renderBiLab(); updateProgress({ announceBadges: false }); if (!excelSample.length) $('#formula-feedback').textContent = 'Excel 实验数据未加载。'; openView(state.currentView || 'home', { persist: false }); loadRealDatabase();
+  window.addEventListener('cloud-school:animation-watched', () => { renderCourses(); renderCurriculumDetail(); });
 }
 
 window.CloudSchoolLabDiagnostics = {
@@ -501,7 +528,12 @@ window.CloudSchoolLabDiagnostics = {
   badgeDefinitions: BADGE_DEFINITIONS.map(({ condition, ...badge }) => badge),
   recordStudyActivity: date => { const changed = recordStudyActivity(date); saveState(); renderLearningLoop(); return changed; },
   startMistakeReview,
+  playLessonAnimation,
   getMetrics: () => ({ ...runtimeMetrics, databaseReady: sqlRuntime.dataReady }),
-  storageKey: STORAGE_KEY
+  storageKey: STORAGE_KEY,
+  animation: {
+    available: id => Boolean(window.AnimationPlayer?.isScriptAvailable(id)),
+    watched: () => window.AnimationPlayer?.getWatchedIds?.() || []
+  }
 };
 window.addEventListener('load', init);
