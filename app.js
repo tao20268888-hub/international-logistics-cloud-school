@@ -305,6 +305,11 @@ function renderSqlLab() {
   $('#sql-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${state.answers[key] ? '· 已通过 ✓' : attemptsExhausted(id, index) ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'sql')}`;
   $('#sql-editor').value = state.drafts[key] || ''; $('#sql-editor').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#sql-editor').placeholder = '在这里输入 SQL 查询…';
   if (sqlRuntime.lastResultKey === key && sqlRuntime.lastResult) renderSqlResult(sqlRuntime.lastResult); else { $('#result-summary').textContent = '等待执行'; clearSqlResults(); }
+  if (attemptsExhausted(id, index) && !state.feedbacks[key]?.solution) {
+    let expected = null;
+    try { if (sqlRuntime.db) expected = runSql(question.answer); } catch { /* 标准答案不依赖结果计算也可展示 */ }
+    saveFeedback(id, index, { type: 'warning', message: '本题已达到 3 次尝试上限，下面是可直接复现的参考解法。', solution: sqlReferenceSolution(question, expected) });
+  }
   applyFeedback(id, index, '#sql-feedback');
   $('#run-sql').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#run-sql').textContent = state.answers[key] ? '✓ 本题已通过' : attemptsExhausted(id, index) ? '已达 3 次上限' : '▶ 执行查询';
   $('#complete-sql').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`;
@@ -329,7 +334,7 @@ function renderSqlResult(result, expanded = false) {
   const expand = $('#expand-sql-results'); expand.classList.toggle('hidden', values.length <= 20 || expanded); if (values.length > 20 && !expanded) { expand.textContent = values.length > limit ? `展开前 ${limit} 行（共 ${values.length} 行）` : `展开全部 ${values.length} 行`; expand.onclick = () => renderSqlResult(result, true); }
   $('#result-summary').textContent = values.length ? `返回 ${values.length.toLocaleString('zh-CN')} 行真实结果` : '0 行';
 }
-function sqlReferenceSolution(question, expected) { return `${question.answer}\n\n解题逻辑：${question.hints.join(' ')}\n目标结果：${expected.values.length} 行、${expected.columns.length} 列。`; }
+function sqlReferenceSolution(question, expected = null) { return `${question.answer}\n\n解题逻辑：${question.hints.join(' ')}${expected ? `\n目标结果：${expected.values.length} 行、${expected.columns.length} 列。` : ''}`; }
 function csvCell(value) { const text = value === null || value === undefined ? '' : String(value); const safe = /^[=+\-@]/.test(text) ? `'${text}` : text; return `"${safe.replace(/"/g, '""')}"`; }
 function xmlCell(value) { return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'); }
 function downloadSqlResult(format) {
