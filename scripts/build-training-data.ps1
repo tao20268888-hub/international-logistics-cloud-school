@@ -4,7 +4,10 @@ read-only; no synthetic rows or source changes are made by this script.
 #>
 
 [CmdletBinding()]
-param()
+param(
+    [string]$SourceWorkbook,
+    [string]$PythonPath
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -74,11 +77,15 @@ function Get-QueryRows($Connection, [string]$Sql) {
 if (-not (Test-Path -LiteralPath $rawDirectory)) {
     throw "Raw directory not found: $rawDirectory"
 }
-$sourceCandidates = @(Get-ChildItem -LiteralPath $rawDirectory -Filter '*.xlsx' -File)
-if ($sourceCandidates.Count -ne 1) {
-    throw "Expected exactly one xlsx source in $rawDirectory; found $($sourceCandidates.Count)."
+if ([string]::IsNullOrWhiteSpace($SourceWorkbook)) {
+    $sourceCandidates = @(Get-ChildItem -LiteralPath $rawDirectory -Filter '*.xlsx' -File)
+    if ($sourceCandidates.Count -ne 1) {
+        throw "Expected exactly one xlsx source in $rawDirectory, or pass -SourceWorkbook explicitly; found $($sourceCandidates.Count)."
+    }
+    $sourceWorkbook = $sourceCandidates[0].FullName
+} else {
+    $sourceWorkbook = (Resolve-Path -LiteralPath $SourceWorkbook).Path
 }
-$sourceWorkbook = $sourceCandidates[0].FullName
 if (-not (Test-Path -LiteralPath $sqliteAssembly)) {
     throw "SQLite build component not found: $sqliteAssembly"
 }
@@ -92,20 +99,37 @@ $numericColumns = New-Object 'System.Collections.Generic.HashSet[string]' ([Syst
 @('FreightCostUSD','ChargeableWeightKG','DelayHours','TotalTransitHours','IsHighValue','IsOnTime','IsDelayed','IsOutlier_3Sigma','CongestionIndex','RouteSaturation','FirstMileHours','LineHaulHours','CustomsHours','LastMileHours','DoD','BaseFreight','FuelSurcharge','DetentionFee','CustomsDuty','GrossWeightKG','WeightRatio','IsDamaged','IsLost','IsClaim','ClaimAmount','IsAbnormalCost') | ForEach-Object { [void]$numericColumns.Add($_) }
 
 # Excel is used only as a read-only adapter to the supplied source workbook.
-$excel = New-Object -ComObject Excel.Application
+try {
+    $excel = New-Object -ComObject Excel.Application
+} catch {
+    $python = $PythonPath
+    if ([string]::IsNullOrWhiteSpace($python)) {
+        $pythonCandidate = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+        if ($pythonCandidate -and $pythonCandidate -notlike '*\WindowsApps\*') { $python = $pythonCandidate }
+    }
+    if (-not $python) {
+        throw "Excel COM is unavailable and Python with openpyxl was not found. Install either Excel desktop or Python/openpyxl, then pass -PythonPath <python.exe>."
+    }
+    Write-Warning 'Excel COM is unavailable; using the portable openpyxl fallback.'
+    & $python (Join-Path $PSScriptRoot 'build-training-data.py') --source $sourceWorkbook --project-root $projectRoot
+    exit $LASTEXITCODE
+}
 $excel.Visible = $false
 $excel.DisplayAlerts = $false
 $workbook = $null
 try {
     $workbook = $excel.Workbooks.Open($sourceWorkbook, 0, $true)
-    $sheet = $workbook.Worksheets.Item('RawData')
+    # v12 uses Sheet1 and adds DeliveryTerm. Prefer RawData when it exists,
+    # otherwise use the first supplied data sheet without changing the source.
+    try { $sheet = $workbook.Worksheets.Item('RawData') } catch { $sheet = $workbook.Worksheets.Item(1) }
+    $sourceSheetName = $sheet.Name
     $usedRange = $sheet.UsedRange
     $values = $usedRange.Value2
     $rowCount = [int]$usedRange.Rows.Count
     $columnCount = [int]$usedRange.Columns.Count
 
-    if ($rowCount -ne 10501 -or $columnCount -ne 49) {
-        throw "Unexpected RawData shape: expected 10501 rows x 49 columns, got $rowCount rows x $columnCount columns."
+    if ($rowCount -ne 10501 -or $columnCount -lt 49) {
+        throw "Unexpected source shape: expected 10501 rows and at least 49 columns, got $rowCount rows x $columnCount columns."
     }
 
     $headers = New-Object 'System.Collections.Generic.List[string]'
@@ -275,7 +299,7 @@ function Format-MarkdownRows($Rows) {
 
 $sourceHash = (Get-FileHash -LiteralPath $sourceWorkbook -Algorithm SHA256).Hash
 $manifest = [ordered]@{
-    source = [ordered]@{ file = (Split-Path -Leaf $sourceWorkbook); sha256 = $sourceHash; sheet = 'RawData'; rows = 10500; columns = 49; access = 'read-only' }
+    source = [ordered]@{ file = (Split-Path -Leaf $sourceWorkbook); sha256 = $sourceHash; sheet = $sourceSheetName; rows = 10500; columns = $headers.Count; access = 'read-only' }
     outputs = [ordered]@{ csv = 'data/shipments_10500.csv'; sqlite = 'data/logistics_training.sqlite'; sample = 'data/mock/excel_mock_data.js'; schema = 'data/create_logistics_training.sql'; sampleRows = 200; sampleSeed = 20260714 }
     generatedAtUtc = [datetime]::UtcNow.ToString('o')
 }
@@ -287,7 +311,7 @@ $overview = @"
 ## Source and lineage
 
 - Source: raw/$($manifest.source.file) (SHA-256: $sourceHash)
-- Read-only sheet: RawData; 10,500 records and 49 source fields.
+- Read-only sheet: $sourceSheetName; 10,500 records and $($headers.Count) source fields.
 - Derived outputs contain no generated shipment records. Date serials are represented as ISO yyyy-MM-dd in CSV and SQLite.
 
 ## Dataset profile

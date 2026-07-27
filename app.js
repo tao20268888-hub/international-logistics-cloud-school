@@ -39,7 +39,7 @@ const sqlLessons = Object.fromEntries(courseCatalog.filter(course => course.type
 const excelLessons = Object.fromEntries(courseCatalog.filter(course => course.type === 'excel').map(course => [course.id, lessonAdapter(course)]));
 const biLessons = Object.fromEntries(courseCatalog.filter(course => course.type === 'bi').map(course => [course.id, lessonAdapter(course)]));
 
-const sqlRuntime = { db: null, dataReady: false, charts: [] };
+const sqlRuntime = { db: null, dataReady: false, charts: [], lastResult: null, lastResultKey: null };
 const runtimeMetrics = { openLessonCalls: 0, lastError: null, celebrations: 0 };
 const excelSample = Array.isArray(window.EXCEL_MOCK_DATA) ? window.EXCEL_MOCK_DATA : [];
 const BADGE_DEFINITIONS = [
@@ -296,18 +296,21 @@ function renderHintSection(id, index, question, kind) {
 function applyFeedback(id, index, selector) {
   const feedback = state.feedbacks[answerKey(id, index)]; const node = $(selector); if (!node) return;
   node.className = feedback ? `feedback-state ${feedback.type}` : 'feedback-state';
-  node.textContent = feedback?.message || '';
+  node.innerHTML = feedback ? `<span>${escapeHtml(feedback.message || '')}</span>${feedback.solution ? `<div class="feedback-solution"><b>参考解法</b><code>${escapeHtml(feedback.solution)}</code></div>` : ''}` : '';
 }
 function renderSqlLab() {
   const id = state.activeSql; const lesson = sqlLessons[id]; const index = Math.min(state.sqlQuestion, 2); const question = lesson.questions[index]; const key = answerKey(id, index);
   state.sqlQuestion = index; $('#sql-lesson-title').textContent = lesson.title; $('#sql-lesson-subtitle').textContent = lesson.subtitle; $('#sql-teaching').innerHTML = teachingHtml(id, 'sql');
   $('#sql-lesson-tag').textContent = `SQL · ${completedQuestions(id)}/3 题`; renderQuestionTabs(id, 'sql');
   $('#sql-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${state.answers[key] ? '· 已通过 ✓' : attemptsExhausted(id, index) ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'sql')}`;
-  $('#sql-editor').value = state.drafts[key] || ''; $('#sql-editor').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#sql-editor').placeholder = '在这里输入 SQL 查询…'; $('#result-summary').textContent = '等待执行'; clearSqlResults(); applyFeedback(id, index, '#sql-feedback');
+  $('#sql-editor').value = state.drafts[key] || ''; $('#sql-editor').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#sql-editor').placeholder = '在这里输入 SQL 查询…';
+  if (sqlRuntime.lastResultKey === key && sqlRuntime.lastResult) renderSqlResult(sqlRuntime.lastResult); else { $('#result-summary').textContent = '等待执行'; clearSqlResults(); }
+  applyFeedback(id, index, '#sql-feedback');
   $('#run-sql').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#run-sql').textContent = state.answers[key] ? '✓ 本题已通过' : attemptsExhausted(id, index) ? '已达 3 次上限' : '▶ 执行查询';
   $('#complete-sql').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`;
 }
-function clearSqlResults() { $('#sql-result-table thead').innerHTML = ''; $('#sql-results').innerHTML = '<tr class="empty-row"><td>运行查询后，在这里查看真实结果。</td></tr>'; $('#expand-sql-results').classList.add('hidden'); }
+function setSqlExportEnabled(enabled) { ['#export-sql-csv', '#export-sql-excel'].forEach(selector => { const button = $(selector); if (button) button.disabled = !enabled; }); }
+function clearSqlResults() { sqlRuntime.lastResult = null; sqlRuntime.lastResultKey = null; $('#sql-result-table thead').innerHTML = ''; $('#sql-results').innerHTML = '<tr class="empty-row"><td>运行查询后，在这里查看真实结果。</td></tr>'; $('#expand-sql-results').classList.add('hidden'); setSqlExportEnabled(false); }
 function formatCell(value) { if (value === null || value === undefined || value === '') return '—'; if (typeof value === 'number') return NUMBER_FORMAT.format(value); return String(value); }
 function friendlySqlError(error, query) {
   if (error?.code?.startsWith('SQL_')) return error.message;
@@ -319,25 +322,37 @@ function friendlySqlError(error, query) {
 }
 function runSql(query) { if (!sqlRuntime.db) throw new Error('database unavailable'); const clean = ENGINE.assertReadonlySql(query); return sqlRuntime.db.exec(clean)[0] || { columns: [], values: [] }; }
 function renderSqlResult(result, expanded = false) {
+  sqlRuntime.lastResult = result; sqlRuntime.lastResultKey = answerKey(state.activeSql, state.sqlQuestion); setSqlExportEnabled(Boolean(result?.columns?.length));
   const values = result.values || []; const limit = 500; const visible = expanded ? values.slice(0, limit) : values.slice(0, 20);
   $('#sql-result-table thead').innerHTML = result.columns?.length ? `<tr>${result.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr>` : '';
   $('#sql-results').innerHTML = values.length ? visible.map(row => `<tr>${row.map(value => `<td>${escapeHtml(formatCell(value))}</td>`).join('')}</tr>`).join('') : `<tr class="empty-row"><td colspan="${Math.max(1, result.columns?.length || 1)}">查询成功，没有符合条件的记录。</td></tr>`;
   const expand = $('#expand-sql-results'); expand.classList.toggle('hidden', values.length <= 20 || expanded); if (values.length > 20 && !expanded) { expand.textContent = values.length > limit ? `展开前 ${limit} 行（共 ${values.length} 行）` : `展开全部 ${values.length} 行`; expand.onclick = () => renderSqlResult(result, true); }
   $('#result-summary').textContent = values.length ? `返回 ${values.length.toLocaleString('zh-CN')} 行真实结果` : '0 行';
 }
+function sqlReferenceSolution(question, expected) { return `${question.answer}\n\n解题逻辑：${question.hints.join(' ')}\n目标结果：${expected.values.length} 行、${expected.columns.length} 列。`; }
+function csvCell(value) { const text = value === null || value === undefined ? '' : String(value); const safe = /^[=+\-@]/.test(text) ? `'${text}` : text; return `"${safe.replace(/"/g, '""')}"`; }
+function xmlCell(value) { return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'); }
+function downloadSqlResult(format) {
+  const result = sqlRuntime.lastResult; if (!result?.columns?.length) { toast('请先成功执行一条查询，再导出结果。', 'warning'); return; }
+  const safeName = `${state.activeSql}-练习${state.sqlQuestion + 1}-查询结果`; const rows = [result.columns, ...(result.values || [])]; let content; let type; let extension;
+  if (format === 'csv') { content = '\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n'); type = 'text/csv;charset=utf-8'; extension = 'csv'; }
+  else { const body = rows.map((row, rowIndex) => `<Row>${row.map(value => `<Cell><Data ss:Type="${rowIndex || typeof value !== 'number' || !Number.isFinite(value) ? 'String' : 'Number'}">${xmlCell(value)}</Data></Cell>`).join('')}</Row>`).join(''); content = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="查询结果"><Table>${body}</Table></Worksheet></Workbook>`; type = 'application/vnd.ms-excel;charset=utf-8'; extension = 'xls'; }
+  const url = URL.createObjectURL(new Blob([content], { type })); const link = document.createElement('a'); link.href = url; link.download = `${safeName}.${extension}`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); toast(`已导出 ${result.values?.length || 0} 行查询结果（${extension.toUpperCase()}）。`, 'success');
+}
 function markSqlAttempt(result) {
   const id = state.activeSql; const index = state.sqlQuestion; const question = sqlLessons[id].questions[index]; const key = answerKey(id, index);
   if (state.answers[key]) return true;
-  if (attemptsExhausted(id, index)) { saveFeedback(id, index, { type: 'warning', message: '本题已达到 3 次尝试上限，请查看 Level 3 参考答案。' }); renderSqlLab(); return false; }
+  const expected = runSql(question.answer); const solution = sqlReferenceSolution(question, expected);
+  if (attemptsExhausted(id, index)) { saveFeedback(id, index, { type: 'warning', message: '本题已达到 3 次尝试上限，下面是可直接复现的参考解法。', solution }); renderSqlLab(); return false; }
   state.attempts[key] = attemptsFor(id, index) + 1;
-  const expected = runSql(question.answer); const correct = ENGINE.compareQueryResults(result, expected, { rowOrderMatters: question.rowOrderMatters !== false });
+  const correct = ENGINE.compareQueryResults(result, expected, { rowOrderMatters: question.rowOrderMatters !== false });
   if (correct) {
     state.answers[key] = true; registerQuestionSuccess(id, index); saveFeedback(id, index, { type: 'success', message: `✓ 业务结果正确：${expected.values.length} 行、${expected.columns.length} 列与目标一致。作品检查点已记录。` });
     syncLessonCompletion(id); saveState(); renderSqlLab(); updateProgress(); return true;
   }
   const exhausted = state.attempts[key] >= 3; if (exhausted) state.hints[`hint-${id}-${index}`] = 3;
-  const message = exhausted ? '3 次尝试已用完，已展开完整提示；请比较字段、条件、聚合和排序。' : `业务结果与目标不同，还可尝试 ${3 - state.attempts[key]} 次。`;
-  recordMistake(id, index, 'sql', $('#sql-editor').value, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', message }); saveState(); renderSqlLab(); refreshLearningSurfaces(); return false;
+  const message = exhausted ? '3 次尝试已用完，下面给出完整参考解法；请比较字段、条件、聚合和排序。' : `业务结果与目标不同，还可尝试 ${3 - state.attempts[key]} 次。下面给出参考解法，等价写法同样可以判对。`;
+  recordMistake(id, index, 'sql', $('#sql-editor').value, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', message, solution }); saveState(); renderSqlLab(); refreshLearningSurfaces(); return false;
 }
 
 function columnNumber(letter) { return letter.toUpperCase().split('').reduce((total, character) => total * 26 + character.charCodeAt(0) - 64, 0); }
@@ -392,7 +407,7 @@ function renderChoiceOptions(question, kind, disabled) {
 function renderExcelLab() {
   const id = state.activeExcel; const lesson = excelLessons[id]; const index = Math.min(state.excelQuestion, 2); const question = lesson.questions[index]; const key = answerKey(id, index); state.excelQuestion = index;
   $('#excel-lesson-title').textContent = lesson.title; $('#excel-lesson-subtitle').textContent = lesson.subtitle; $('#excel-teaching').innerHTML = teachingHtml(id, 'excel'); renderQuestionTabs(id, 'excel');
-  const exhausted = attemptsExhausted(id, index); const done = Boolean(state.answers[key]); const revealable = exhausted || (state.hints[`hint-${id}-${index}`] || 0) >= 3;
+  const exhausted = attemptsExhausted(id, index); const done = Boolean(state.answers[key]); const revealable = attemptsFor(id, index) > 0;
   $('#excel-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${done ? '· 已通过 ✓' : exhausted ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'excel')}`;
   const isFormula = question.mode === 'formula'; $('.formula-bar').classList.toggle('hidden', !isFormula); $('#excel-choice-options').classList.toggle('hidden', isFormula); $('#excel-choice-options').innerHTML = isFormula ? '' : renderChoiceOptions(question, 'excel', done || exhausted);
   $('#formula-input').value = state.drafts[key] || ''; $('#formula-input').disabled = done || exhausted; $('#formula-input').placeholder = '输入以 = 开头的 Excel 公式'; $('#validate-formula').disabled = done || exhausted; $('#validate-formula').textContent = done ? '本题已通过' : exhausted ? '已达 3 次上限' : '验证公式';
@@ -408,13 +423,13 @@ function markExcelAttempt(actual, inputFormula) {
     state.answers[key] = true; registerQuestionSuccess(id, index); saveFeedback(id, index, { type: 'success', title: '✓ 公式验证通过', message: `你的公式：${inputFormula}；你的结果：${formatFormulaValue(actual, question.format)}；标准结果：${formatFormulaValue(expected, question.format)}；参考公式：${question.answer}。解题思路：${question.hints[0]}`, resultText: `作品检查点：${question.checkpoint}` });
     syncLessonCompletion(id); saveState(); renderExcelLab(); updateProgress(); return true;
   }
-  const exhausted = state.attempts[key] >= 3; if (exhausted) state.hints[`hint-${id}-${index}`] = 3; const message = `你的公式：${inputFormula}；你的结果：${formatFormulaValue(actual, question.format)}；标准结果：${formatFormulaValue(expected, question.format)}。${exhausted ? '已达到 3 次上限。' : `还可尝试 ${3 - state.attempts[key]} 次。`}`;
-  recordMistake(id, index, 'excel-formula', inputFormula, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', title: exhausted ? '已达到尝试上限' : '需要调整公式', message, resultText: `解题思路：${question.hints[0]}` }); saveState(); renderExcelLab(); refreshLearningSurfaces(); return false;
+  const exhausted = state.attempts[key] >= 3; if (exhausted) state.hints[`hint-${id}-${index}`] = 3; const message = `你的公式：${inputFormula}；你的结果：${formatFormulaValue(actual, question.format)}；标准结果：${formatFormulaValue(expected, question.format)}；参考公式：${question.answer}。${exhausted ? '已达到 3 次上限。' : `还可尝试 ${3 - state.attempts[key]} 次。`}`;
+  recordMistake(id, index, 'excel-formula', inputFormula, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', title: exhausted ? '已达到尝试上限' : '需要调整公式', message, resultText: `解题思路：${question.hints.join(' ')}` }); saveState(); renderExcelLab(); refreshLearningSurfaces(); return false;
 }
 function markExcelFormulaError(error, inputFormula) {
   const id = state.activeExcel; const index = state.excelQuestion; const question = excelLessons[id].questions[index]; const key = answerKey(id, index); if (state.answers[key] || attemptsExhausted(id, index)) return false;
   state.attempts[key] = attemptsFor(id, index) + 1; saveDraft(id, index, inputFormula); const exhausted = state.attempts[key] >= 3; if (exhausted) state.hints[`hint-${id}-${index}`] = 3;
-  const message = `${error.message}${exhausted ? ' 已达到 3 次上限。' : ` 还可尝试 ${3 - state.attempts[key]} 次。`}`; recordMistake(id, index, 'excel-formula', inputFormula, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', title: '公式无法计算', message, resultText: '请检查函数名、括号、字段名称和参数数量。' }); saveState(); renderExcelLab(); refreshLearningSurfaces(); return false;
+  const message = `${error.message}${exhausted ? ' 已达到 3 次上限。' : ` 还可尝试 ${3 - state.attempts[key]} 次。`} 参考公式：${question.answer}。`; recordMistake(id, index, 'excel-formula', inputFormula, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', title: '公式无法计算', message, resultText: `解题思路：${question.hints.join(' ')}` }); saveState(); renderExcelLab(); refreshLearningSurfaces(); return false;
 }
 function markGuidedAttempt(kind, input) {
   const stateId = `active${kind[0].toUpperCase()}${kind.slice(1)}`; const indexKey = `${kind}Question`; const id = state[stateId]; const index = state[indexKey]; const lesson = kind === 'excel' ? excelLessons[id] : biLessons[id]; const question = lesson.questions[index]; const key = answerKey(id, index);
@@ -487,6 +502,8 @@ function bindEvents() {
   $('#mobile-menu').addEventListener('click', () => $('.sidebar').classList.toggle('open'));
   $('#sql-lesson-picker').addEventListener('click', () => nextTrackLesson('sql', state.activeSql)); $('#excel-lesson-picker').addEventListener('click', () => nextTrackLesson('excel', state.activeExcel)); $('#bi-lesson-picker').addEventListener('click', () => nextTrackLesson('bi', state.activeBi));
   $('#run-sql').addEventListener('click', () => { const query = $('#sql-editor').value; if (!sqlRuntime.db) { toast('真实数据库尚未连接。', 'warning'); return; } try { const result = runSql(query); renderSqlResult(result); markSqlAttempt(result); } catch (error) { runtimeMetrics.lastError = String(error?.stack || error); $('#sql-feedback').textContent = friendlySqlError(error, query); $('#sql-feedback').className = 'feedback-state error'; clearSqlResults(); } });
+  $('#export-sql-csv').addEventListener('click', () => downloadSqlResult('csv'));
+  $('#export-sql-excel').addEventListener('click', () => downloadSqlResult('excel'));
   $('#copy-sql').addEventListener('click', async () => { const value = $('#sql-editor').value; try { await navigator.clipboard.writeText(value); } catch { $('#sql-editor').select(); document.execCommand('copy'); } $('#copy-sql').textContent = '已复制 ✓'; setTimeout(() => { $('#copy-sql').textContent = '复制'; }, 1400); });
   $('#sql-editor').addEventListener('input', event => saveDraft(state.activeSql, state.sqlQuestion, event.target.value)); $('#reset-sql').addEventListener('click', () => { const key = answerKey(state.activeSql, state.sqlQuestion); state.drafts[key] = ''; if (!state.answers[key]) delete state.feedbacks[key]; saveState(); renderSqlLab(); });
   $('#fullscreen-sql').addEventListener('click', () => { const workspace = $('.sql-workspace'); const active = workspace.classList.toggle('is-fullscreen'); document.body.classList.toggle('sql-fullscreen-open', active); $('#fullscreen-sql').textContent = active ? '退出全屏' : '全屏'; if (active) $('#sql-editor').focus(); });

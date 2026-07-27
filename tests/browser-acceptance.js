@@ -96,9 +96,15 @@
       click(context.doc, '#anim-skip-btn');
       await waitFor(() => context.doc.querySelector('#view-sql').classList.contains('active'), '跳过 S01 动画后进入 SQL 实验室');
       assert(context.doc.querySelector('#sql-teaching').textContent.includes('本课目标'), 'S01 显示教学目标与知识讲解');
+      setInput(context.doc.querySelector('#sql-editor'), 'SELECT ShipmentID FROM shipments LIMIT 1;');
+      click(context.doc, '#run-sql');
+      await waitFor(() => context.doc.querySelector('#sql-feedback').textContent.includes('参考解法'), 'SQL 错误后显示参考解法');
+      assert(context.doc.querySelector('#sql-feedback').textContent.includes(context.diagnostics.sqlLessons.S01.questions[0].answer), 'SQL 错误反馈包含可复现的标准答案');
       await completeSqlLesson(context, 'S01');
       assert(context.diagnostics.lessonComplete('S01'), 'S01 三题完成后课程状态为已完成');
       assert(context.diagnostics.isLessonUnlocked('S02'), 'S01 完成后自动解锁 S02');
+      assert(!context.doc.querySelector('#export-sql-csv').disabled && !context.doc.querySelector('#export-sql-excel').disabled, 'SQL 正确结果保留 CSV 与 Excel 导出入口');
+      assert(context.doc.querySelector('#sql-results').textContent.trim().length > 0, 'SQL 正确结果在完成题目后仍保留在结果区');
 
       context = await loadSchool();
       assert(context.diagnostics.lessonComplete('S01'), '刷新后保留 S01 完成状态');

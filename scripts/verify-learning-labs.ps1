@@ -10,6 +10,9 @@ $reportPath = Join-Path $projectRoot 'reports\learning-labs-acceptance.md'
 $sqliteAssembly = 'C:\Program Files\Huawei\PCManager\System.Data.SQLite.dll'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $checks = @()
+$manifestPath = Join-Path $dataDirectory 'data-manifest.json'
+$expectedColumns = 49
+try { $expectedColumns = [int]((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).source.columns) } catch {}
 
 function Add-Check([string]$Name, [bool]$Passed, [string]$Detail) {
     $script:checks += [pscustomobject]@{ Name = $Name; Passed = $Passed; Detail = $Detail }
@@ -43,7 +46,7 @@ try {
     $sample = ($sampleText.Replace('window.EXCEL_MOCK_DATA=', '').TrimEnd(';') | ConvertFrom-Json)
     $first = if ($sample -is [array]) { $sample[0] } else { $sample }
     $sampleCount = if ($sample -is [array]) { $sample.Length } else { 1 }
-    Add-Check 'Excel sample acceptance' (($sampleCount -eq 200) -and (@($first.PSObject.Properties).Count -eq 49)) "Rows: $sampleCount; fields: $(@($first.PSObject.Properties).Count)"
+    Add-Check 'Excel sample acceptance' (($sampleCount -eq 200) -and (@($first.PSObject.Properties).Count -eq $expectedColumns)) "Rows: $sampleCount; fields: $(@($first.PSObject.Properties).Count); expected: $expectedColumns"
 } catch {
     Add-Check 'Excel sample acceptance' $false $_.Exception.Message
 }

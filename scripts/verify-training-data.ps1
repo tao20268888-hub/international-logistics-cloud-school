@@ -28,6 +28,14 @@ $manifestPath = Join-Path $dataDirectory 'data-manifest.json'
 $csvPath = Join-Path $dataDirectory 'shipments_10500.csv'
 $databasePath = Join-Path $dataDirectory 'logistics_training.sqlite'
 $samplePath = Join-Path $dataDirectory 'mock\excel_mock_data.js'
+$expectedRows = 10500
+$expectedColumns = 49
+
+try {
+    $manifest = [System.IO.File]::ReadAllText($manifestPath, $utf8Read) | ConvertFrom-Json
+    $expectedRows = [int]$manifest.source.rows
+    $expectedColumns = [int]$manifest.source.columns
+} catch {}
 
 try {
     $manifest = [System.IO.File]::ReadAllText($manifestPath, $utf8Read) | ConvertFrom-Json
@@ -41,8 +49,8 @@ try {
 try {
     $csvLines = [System.IO.File]::ReadAllLines($csvPath)
     $headerCount = ($csvLines[0] -split ',').Count
-    Add-Check 'CSV row count' (($csvLines.Count - 1) -eq 10500) "Rows: $($csvLines.Count - 1)"
-    Add-Check 'CSV source fields' ($headerCount -eq 49) "Fields: $headerCount"
+    Add-Check 'CSV row count' (($csvLines.Count - 1) -eq $expectedRows) "Rows: $($csvLines.Count - 1); expected: $expectedRows"
+    Add-Check 'CSV source fields' ($headerCount -eq $expectedColumns) "Fields: $headerCount; expected: $expectedColumns"
 } catch {
     Add-Check 'CSV export' $false $_.Exception.Message
 }
@@ -58,8 +66,8 @@ try {
         $clientCount = [int](Invoke-Scalar $connection 'SELECT COUNT(*) FROM clients;')
         $routeCount = [int](Invoke-Scalar $connection 'SELECT COUNT(*) FROM routes;')
         $indexCount = [int](Invoke-Scalar $connection "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'shipments';")
-        Add-Check 'SQLite shipment rows' ($shipmentCount -eq 10500) "Rows: $shipmentCount"
-        Add-Check 'SQLite source fields' ($columnCount -eq 49) "Fields: $columnCount"
+        Add-Check 'SQLite shipment rows' ($shipmentCount -eq $expectedRows) "Rows: $shipmentCount; expected: $expectedRows"
+        Add-Check 'SQLite source fields' ($columnCount -eq $expectedColumns) "Fields: $columnCount; expected: $expectedColumns"
         Add-Check 'SQLite supporting tables' (($carrierCount -gt 0) -and ($clientCount -gt 0) -and ($routeCount -gt 0)) "Carriers: $carrierCount; clients: $clientCount; routes: $routeCount"
         Add-Check 'SQLite query indexes' ($indexCount -ge 6) "Shipment indexes: $indexCount"
     } finally {
@@ -76,7 +84,7 @@ try {
     $firstSample = if ($sample -is [array]) { $sample[0] } else { $sample }
     $sampleFields = @($firstSample.PSObject.Properties).Count
     Add-Check 'Excel sample rows' ($sampleCount -eq 200) "Rows: $sampleCount"
-    Add-Check 'Excel sample fields' ($sampleFields -eq 49) "Fields: $sampleFields"
+    Add-Check 'Excel sample fields' ($sampleFields -eq $expectedColumns) "Fields: $sampleFields; expected: $expectedColumns"
 } catch {
     Add-Check 'Excel sample' $false $_.Exception.Message
 }
