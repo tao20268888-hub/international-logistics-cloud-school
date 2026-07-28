@@ -100,7 +100,11 @@ function resetPractice(kind) {
   if (kind === 'sql') renderSqlLab(); else if (kind === 'excel') renderExcelLab(); else renderBiLab();
   toast('本题已重新开放，可以输入参考答案并再次练习。', 'success');
 }
-function saveFeedback(id, index, feedback) { state.feedbacks[answerKey(id, index)] = feedback; saveState(); }
+function saveFeedback(id, index, feedback) {
+  const question = lessonFor(id)?.questions[index];
+  const normalized = feedback?.type === 'warning' && !feedback.solution && question ? { ...feedback, solution: question.answer } : feedback;
+  state.feedbacks[answerKey(id, index)] = normalized; saveState();
+}
 function reviewStatus(item) { return item?.status || (item?.reviewed ? 'mastered' : 'pending'); }
 function mistakeEntries() { return Object.entries(state.mistakes || {}).sort((a, b) => String(b[1].updatedAt || '').localeCompare(String(a[1].updatedAt || ''))); }
 function recordMistake(id, index, kind, input, expected, message) {
@@ -368,6 +372,16 @@ function markSqlAttempt(result) {
   recordMistake(id, index, 'sql', $('#sql-editor').value, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', message, solution }); saveState(); renderSqlLab(); refreshLearningSurfaces(); return false;
 }
 
+function markSqlErrorAttempt(error, query) {
+  const id = state.activeSql; const index = state.sqlQuestion; const question = sqlLessons[id].questions[index]; const key = answerKey(id, index);
+  if (state.answers[key] || attemptsExhausted(id, index)) { renderSqlLab(); return false; }
+  state.attempts[key] = attemptsFor(id, index) + 1; saveDraft(id, index, query);
+  const exhausted = state.attempts[key] >= 3; if (exhausted) state.hints[`hint-${id}-${index}`] = 3;
+  const detail = friendlySqlError(error, query); const message = exhausted ? `${detail} 本题已达到 3 次尝试上限，下面给出完整参考解法。` : `${detail} 这是第 ${state.attempts[key]} 次尝试，还可尝试 ${3 - state.attempts[key]} 次。`;
+  recordMistake(id, index, 'sql', query, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', title: exhausted ? '已达到尝试上限' : '查询未执行', message, solution: exhausted ? question.answer : '' });
+  clearSqlResults(); saveState(); renderSqlLab(); refreshLearningSurfaces(); return false;
+}
+
 function columnNumber(letter) { return letter.toUpperCase().split('').reduce((total, character) => total * 26 + character.charCodeAt(0) - 64, 0); }
 function normalizeRange(range) {
   const cleaned = String(range).trim().replace(/^'?RawData'?!/i, '').replace(/\$/g, '').trim(); const match = cleaned.match(/^([A-Z]+)(?::[A-Z]+)?$/i);
@@ -411,8 +425,12 @@ function renderExcelPreview() {
   $('#excel-preview-table thead').innerHTML = `<tr><th>#</th>${fields.map(field => `<th>${field}</th>`).join('')}</tr>`; $('#excel-preview-table tbody').innerHTML = rows.map((row, index) => `<tr><th>${index + 1}</th>${fields.map(field => `<td>${escapeHtml(formatCell(row[field]))}</td>`).join('')}</tr>`).join('');
 }
 function applyExcelFeedback(id, index) {
-  const feedback = state.feedbacks[answerKey(id, index)]; const panel = $('.exercise-note'); panel.classList.remove('feedback-success', 'feedback-error', 'feedback-warning'); if (!feedback) return;
-  panel.classList.add(`feedback-${feedback.type}`); $('#formula-feedback-title').textContent = feedback.title; $('#formula-feedback').textContent = feedback.message; $('#formula-result').textContent = feedback.resultText;
+  const feedback = state.feedbacks[answerKey(id, index)]; const panel = $('.exercise-note'); panel.classList.remove('feedback-success', 'feedback-error', 'feedback-warning');
+  let solution = panel.querySelector('.excel-feedback-solution');
+  if (!solution) { solution = document.createElement('div'); solution.className = 'feedback-solution excel-feedback-solution'; panel.insertBefore(solution, panel.querySelector('#show-formula-answer') || null); }
+  if (!feedback) { solution.classList.add('hidden'); return; }
+  panel.classList.add(`feedback-${feedback.type}`); $('#formula-feedback-title').textContent = feedback.title; $('#formula-feedback').textContent = feedback.message; $('#formula-result').textContent = feedback.resultText || '';
+  solution.classList.toggle('hidden', !feedback.solution); solution.innerHTML = feedback.solution ? `<b>参考答案</b><code>${escapeHtml(feedback.solution)}</code>` : '';
 }
 function renderChoiceOptions(question, kind, disabled) {
   return question.options.map(option => `<button class="answer-option" data-${kind}-choice="${escapeHtml(option)}" ${disabled ? 'disabled' : ''}>${escapeHtml(option)}</button>`).join('');
@@ -425,6 +443,7 @@ function renderExcelLab() {
   const isFormula = question.mode === 'formula'; $('.formula-bar').classList.toggle('hidden', !isFormula); $('#excel-choice-options').classList.toggle('hidden', isFormula); $('#excel-choice-options').innerHTML = isFormula ? '' : renderChoiceOptions(question, 'excel', done || exhausted);
   $('#formula-input').value = state.drafts[key] || ''; $('#formula-input').disabled = done || exhausted; $('#formula-input').placeholder = '输入以 = 开头的 Excel 公式'; $('#validate-formula').disabled = done || exhausted; $('#validate-formula').textContent = done ? '本题已通过' : exhausted ? '已达 3 次上限' : '验证公式';
   $('#formula-result').textContent = isFormula ? '输入公式后，系统将基于 200 行真实样本计算。' : '请选择最符合真实作品复现要求的答案。'; $('#formula-feedback-title').textContent = isFormula ? '公式反馈' : '构建反馈'; $('#formula-feedback').textContent = isFormula ? '支持 COUNTIF(S)、SUMIFS、AVERAGEIFS；按真实样本结果判题。' : '选择后会显示你的答案、标准答案、判断依据和作品检查点。';
+  if (exhausted && !state.feedbacks[key]?.solution) saveFeedback(id, index, { type: 'warning', title: '已达到尝试上限', message: '本题已达到 3 次尝试上限，下面给出可直接复现的参考答案。', resultText: `解题思路：${question.hints.join(' ')}`, solution: question.answer });
   $('.exercise-note').classList.remove('feedback-success', 'feedback-error', 'feedback-warning'); $('#show-formula-answer').classList.toggle('hidden', !revealable); $('#show-formula-answer').textContent = isFormula ? '查看参考公式' : '查看标准答案'; $('#retry-excel').classList.toggle('hidden', !exhausted);
   $('#complete-excel').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; renderExcelPreview(); applyExcelFeedback(id, index);
 }
@@ -456,12 +475,14 @@ function markGuidedAttempt(kind, input) {
 }
 
 function applyBiFeedback(id, index) {
-  const feedback = state.feedbacks[answerKey(id, index)]; const node = $('#bi-feedback'); node.className = feedback ? `feedback-state ${feedback.type}` : 'feedback-state'; node.innerHTML = feedback ? `<b>${escapeHtml(feedback.title)}</b><p>${escapeHtml(feedback.message)}</p><small>${escapeHtml(feedback.resultText)}</small>` : '完成选择后，这里会显示判断依据与作品检查点。';
+  const feedback = state.feedbacks[answerKey(id, index)]; const node = $('#bi-feedback'); node.className = feedback ? `feedback-state ${feedback.type}` : 'feedback-state'; node.innerHTML = feedback ? `<b>${escapeHtml(feedback.title)}</b><p>${escapeHtml(feedback.message)}</p><small>${escapeHtml(feedback.resultText || '')}</small>${feedback.solution ? `<div class="feedback-solution"><b>参考答案</b><code>${escapeHtml(feedback.solution)}</code></div>` : ''}` : '完成选择后，这里会显示判断依据与作品检查点。';
 }
 function renderBiLab() {
   const id = state.activeBi; const lesson = biLessons[id]; const index = Math.min(state.biQuestion, 2); const question = lesson.questions[index]; const key = answerKey(id, index); state.biQuestion = index;
   $('#bi-lesson-title').textContent = lesson.title; $('#bi-lesson-subtitle').textContent = lesson.subtitle; $('#bi-lesson-tag').textContent = `BI · ${completedQuestions(id)}/3 题`; $('#bi-teaching').innerHTML = teachingHtml(id, 'bi'); renderQuestionTabs(id, 'bi');
-  const exhausted = attemptsExhausted(id, index); const done = Boolean(state.answers[key]); $('#bi-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${done ? '· 已通过 ✓' : exhausted ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'bi')}`;
+  const exhausted = attemptsExhausted(id, index); const done = Boolean(state.answers[key]);
+  if (exhausted && !state.feedbacks[key]?.solution) saveFeedback(id, index, { type: 'warning', title: '已达到尝试上限', message: '本题已达到 3 次尝试上限，下面给出可直接复现的参考答案。', resultText: `判断依据：${question.explanation}`, solution: question.answer });
+  $('#bi-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${done ? '· 已通过 ✓' : exhausted ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'bi')}`;
   $('#bi-choice-options').innerHTML = renderChoiceOptions(question, 'bi', done || exhausted); $('#retry-bi').classList.toggle('hidden', !exhausted); $('#complete-bi').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; applyBiFeedback(id, index); renderBiCharts();
 }
 function sqlRows(query) { const result = runSql(query); return (result.values || []).map(row => Object.fromEntries(result.columns.map((column, index) => [column, row[index]]))); }
@@ -497,6 +518,15 @@ async function loadRealDatabase() {
 let eventsBound = false;
 function bindEvents() {
   if (eventsBound) return; eventsBound = true;
+  document.addEventListener('click', event => {
+    const runButton = event.target.closest('#run-sql');
+    if (!runButton) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    const query = $('#sql-editor').value;
+    if (!sqlRuntime.db) { toast('真实数据库尚未连接。', 'warning'); return; }
+    try { const result = runSql(query); renderSqlResult(result); markSqlAttempt(result); }
+    catch (error) { runtimeMetrics.lastError = String(error?.stack || error); markSqlErrorAttempt(error, query); }
+  }, true);
   document.addEventListener('click', event => {
     const viewLink = event.target.closest('[data-view-link]'); if (viewLink?.dataset.viewLink) { event.preventDefault(); openView(viewLink.dataset.viewLink); return; }
     const animationButton = event.target.closest('[data-watch-animation]'); if (animationButton?.dataset.watchAnimation) { event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation(); playLessonAnimation(animationButton.dataset.watchAnimation); return; }

@@ -16,6 +16,11 @@
   font: 10px/1.6 "DM Mono", monospace;
 }
 
+.excel-feedback-solution {
+  flex-basis: 100%;
+  margin-left: 40px;
+}
+
 .result-footer {
   display: flex;
   align-items: center;

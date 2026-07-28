@@ -110,6 +110,13 @@
       assert(context.diagnostics.lessonComplete('S01'), '刷新后保留 S01 完成状态');
       assert(context.diagnostics.isLessonUnlocked('S02'), '刷新后保留 S02 解锁状态');
 
+      click(context.doc, '#course-list [data-open-lesson="S02"]');
+      const invalidSql = 'SELECT ShipmentID,Carrier FROM shipments GROUP BY Carrier ORDER BY ShipmentCount DESC';
+      for (let attempt = 0; attempt < 3; attempt++) { setInput(context.doc.querySelector('#sql-editor'), invalidSql); click(context.doc, '#run-sql'); }
+      await waitFor(() => context.diagnostics.getState().attempts['S02-0'] === 3, 'SQL 错误尝试记录 3 次');
+      assert(context.doc.querySelector('#sql-feedback').textContent.includes(context.diagnostics.sqlLessons.S02.questions[0].answer), 'SQL 错误 3 次后显示标准答案');
+      assert(!context.doc.querySelector('#retry-sql').classList.contains('hidden'), 'SQL 错误 3 次后显示重新练习入口');
+
       click(context.doc, '#course-list [data-open-lesson="E01"]');
       assert(context.doc.querySelector('#excel-teaching').textContent.includes('本课目标'), 'E01 显示教学目标与知识讲解');
       await completeExcelLesson(context, 'E01');
