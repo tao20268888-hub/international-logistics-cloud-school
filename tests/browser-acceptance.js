@@ -126,6 +126,7 @@
       assert(context.diagnostics.getState().attempts['E02-0'] === 3, 'Excel 错误尝试严格记录为 3 次');
       assert(context.doc.querySelector('#validate-formula').disabled, 'Excel 第 3 次错误后禁止继续判题');
       assert(!context.doc.querySelector('#show-formula-answer').classList.contains('hidden'), 'Excel 第 3 次错误后显示参考答案入口');
+      assert(!context.doc.querySelector('#retry-excel').classList.contains('hidden'), 'Excel 第 3 次错误后显示重新练习入口');
 
       statusNode.textContent = '全部通过'; log('底层学习引擎验收完成。', 'pass');
     } catch (error) {

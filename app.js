@@ -93,6 +93,13 @@ function completedCourseCount(type) { return trackFor(type).filter(lessonComplet
 function attemptsFor(id, index) { return Number(state.attempts[answerKey(id, index)] || 0); }
 function attemptsExhausted(id, index) { return !state.answers[answerKey(id, index)] && attemptsFor(id, index) >= 3; }
 function saveDraft(id, index, value) { state.drafts[answerKey(id, index)] = String(value ?? ''); saveState(); }
+function resetPractice(kind) {
+  const stateId = `active${kind[0].toUpperCase()}${kind.slice(1)}`; const indexKey = `${kind}Question`; const id = state[stateId]; const index = state[indexKey]; const key = answerKey(id, index);
+  if (!attemptsExhausted(id, index)) return;
+  delete state.attempts[key]; delete state.hints[`hint-${id}-${index}`]; delete state.feedbacks[key]; delete state.drafts[key]; saveState();
+  if (kind === 'sql') renderSqlLab(); else if (kind === 'excel') renderExcelLab(); else renderBiLab();
+  toast('本题已重新开放，可以输入参考答案并再次练习。', 'success');
+}
 function saveFeedback(id, index, feedback) { state.feedbacks[answerKey(id, index)] = feedback; saveState(); }
 function reviewStatus(item) { return item?.status || (item?.reviewed ? 'mastered' : 'pending'); }
 function mistakeEntries() { return Object.entries(state.mistakes || {}).sort((a, b) => String(b[1].updatedAt || '').localeCompare(String(a[1].updatedAt || ''))); }
@@ -310,6 +317,7 @@ function renderSqlLab() {
     try { if (sqlRuntime.db) expected = runSql(question.answer); } catch { /* 标准答案不依赖结果计算也可展示 */ }
     saveFeedback(id, index, { type: 'warning', message: '本题已达到 3 次尝试上限，下面是可直接复现的参考解法。', solution: sqlReferenceSolution(question, expected) });
   }
+  $('#retry-sql').classList.toggle('hidden', !attemptsExhausted(id, index));
   applyFeedback(id, index, '#sql-feedback');
   $('#run-sql').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#run-sql').textContent = state.answers[key] ? '✓ 本题已通过' : attemptsExhausted(id, index) ? '已达 3 次上限' : '▶ 执行查询';
   $('#complete-sql').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`;
@@ -417,7 +425,7 @@ function renderExcelLab() {
   const isFormula = question.mode === 'formula'; $('.formula-bar').classList.toggle('hidden', !isFormula); $('#excel-choice-options').classList.toggle('hidden', isFormula); $('#excel-choice-options').innerHTML = isFormula ? '' : renderChoiceOptions(question, 'excel', done || exhausted);
   $('#formula-input').value = state.drafts[key] || ''; $('#formula-input').disabled = done || exhausted; $('#formula-input').placeholder = '输入以 = 开头的 Excel 公式'; $('#validate-formula').disabled = done || exhausted; $('#validate-formula').textContent = done ? '本题已通过' : exhausted ? '已达 3 次上限' : '验证公式';
   $('#formula-result').textContent = isFormula ? '输入公式后，系统将基于 200 行真实样本计算。' : '请选择最符合真实作品复现要求的答案。'; $('#formula-feedback-title').textContent = isFormula ? '公式反馈' : '构建反馈'; $('#formula-feedback').textContent = isFormula ? '支持 COUNTIF(S)、SUMIFS、AVERAGEIFS；按真实样本结果判题。' : '选择后会显示你的答案、标准答案、判断依据和作品检查点。';
-  $('.exercise-note').classList.remove('feedback-success', 'feedback-error', 'feedback-warning'); $('#show-formula-answer').classList.toggle('hidden', !revealable); $('#show-formula-answer').textContent = isFormula ? '查看参考公式' : '查看标准答案';
+  $('.exercise-note').classList.remove('feedback-success', 'feedback-error', 'feedback-warning'); $('#show-formula-answer').classList.toggle('hidden', !revealable); $('#show-formula-answer').textContent = isFormula ? '查看参考公式' : '查看标准答案'; $('#retry-excel').classList.toggle('hidden', !exhausted);
   $('#complete-excel').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; renderExcelPreview(); applyExcelFeedback(id, index);
 }
 function markExcelAttempt(actual, inputFormula) {
@@ -454,7 +462,7 @@ function renderBiLab() {
   const id = state.activeBi; const lesson = biLessons[id]; const index = Math.min(state.biQuestion, 2); const question = lesson.questions[index]; const key = answerKey(id, index); state.biQuestion = index;
   $('#bi-lesson-title').textContent = lesson.title; $('#bi-lesson-subtitle').textContent = lesson.subtitle; $('#bi-lesson-tag').textContent = `BI · ${completedQuestions(id)}/3 题`; $('#bi-teaching').innerHTML = teachingHtml(id, 'bi'); renderQuestionTabs(id, 'bi');
   const exhausted = attemptsExhausted(id, index); const done = Boolean(state.answers[key]); $('#bi-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${done ? '· 已通过 ✓' : exhausted ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'bi')}`;
-  $('#bi-choice-options').innerHTML = renderChoiceOptions(question, 'bi', done || exhausted); $('#complete-bi').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; applyBiFeedback(id, index); renderBiCharts();
+  $('#bi-choice-options').innerHTML = renderChoiceOptions(question, 'bi', done || exhausted); $('#retry-bi').classList.toggle('hidden', !exhausted); $('#complete-bi').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; applyBiFeedback(id, index); renderBiCharts();
 }
 function sqlRows(query) { const result = runSql(query); return (result.values || []).map(row => Object.fromEntries(result.columns.map((column, index) => [column, row[index]]))); }
 function renderBiCharts() {
@@ -511,12 +519,15 @@ function bindEvents() {
   $('#export-sql-excel').addEventListener('click', () => downloadSqlResult('excel'));
   $('#copy-sql').addEventListener('click', async () => { const value = $('#sql-editor').value; try { await navigator.clipboard.writeText(value); } catch { $('#sql-editor').select(); document.execCommand('copy'); } $('#copy-sql').textContent = '已复制 ✓'; setTimeout(() => { $('#copy-sql').textContent = '复制'; }, 1400); });
   $('#sql-editor').addEventListener('input', event => saveDraft(state.activeSql, state.sqlQuestion, event.target.value)); $('#reset-sql').addEventListener('click', () => { const key = answerKey(state.activeSql, state.sqlQuestion); state.drafts[key] = ''; if (!state.answers[key]) delete state.feedbacks[key]; saveState(); renderSqlLab(); });
+  $('#retry-sql').addEventListener('click', () => resetPractice('sql'));
   $('#fullscreen-sql').addEventListener('click', () => { const workspace = $('.sql-workspace'); const active = workspace.classList.toggle('is-fullscreen'); document.body.classList.toggle('sql-fullscreen-open', active); $('#fullscreen-sql').textContent = active ? '退出全屏' : '全屏'; if (active) $('#sql-editor').focus(); });
   $('#complete-sql').addEventListener('click', () => lessonComplete(state.activeSql) ? toast('本课已完成，下一课已自动解锁。', 'success') : toast(`还差 ${3 - completedQuestions(state.activeSql)} 道练习。`, 'warning'));
   $('#formula-input').addEventListener('input', event => saveDraft(state.activeExcel, state.excelQuestion, event.target.value)); $('#validate-formula').addEventListener('click', () => { const input = $('#formula-input').value; try { markExcelAttempt(evaluateFormula(input), input); } catch (error) { markExcelFormulaError(error, input); } });
   $('#show-formula-answer').addEventListener('click', () => { const question = excelLessons[state.activeExcel].questions[state.excelQuestion]; $('#formula-result').textContent = `${question.mode === 'formula' ? '参考公式' : '标准答案'}：${question.answer}；${question.explanation || question.hints[0]}`; });
+  $('#retry-excel').addEventListener('click', () => resetPractice('excel'));
   $('#complete-excel').addEventListener('click', () => lessonComplete(state.activeExcel) ? toast('本课已完成，下一课已自动解锁。', 'success') : toast(`还差 ${3 - completedQuestions(state.activeExcel)} 道练习。`, 'warning'));
   $('#complete-bi').addEventListener('click', () => lessonComplete(state.activeBi) ? toast('本课已完成，下一课已自动解锁。', 'success') : toast(`还差 ${3 - completedQuestions(state.activeBi)} 道练习。`, 'warning'));
+  $('#retry-bi').addEventListener('click', () => resetPractice('bi'));
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && $('.sql-workspace').classList.contains('is-fullscreen')) { $('.sql-workspace').classList.remove('is-fullscreen'); document.body.classList.remove('sql-fullscreen-open'); $('#fullscreen-sql').textContent = '全屏'; } });
   window.addEventListener('resize', () => sqlRuntime.charts.forEach(chart => chart.resize()));
 }

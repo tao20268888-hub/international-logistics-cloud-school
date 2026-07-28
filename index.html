@@ -94,7 +94,7 @@
             <article class="question-card" id="sql-question-card"></article>
             <div class="editor-label"><span>查询编辑器</span><small>SQLite Sandbox · 仅允许查询语句</small></div>
             <textarea id="sql-editor" spellcheck="false" aria-label="SQL 查询编辑器"></textarea>
-            <div class="sql-actions"><button class="run-button" id="run-sql" type="button"><span>▶</span> 执行查询</button><button class="clear-button" id="copy-sql" type="button">复制</button><button class="clear-button" id="reset-sql" type="button">清空</button><button class="clear-button" id="fullscreen-sql" type="button">全屏</button><span id="sql-feedback" aria-live="polite"></span></div>
+            <div class="sql-actions"><button class="run-button" id="run-sql" type="button"><span>▶</span> 执行查询</button><button class="clear-button" id="copy-sql" type="button">复制</button><button class="clear-button" id="reset-sql" type="button">清空</button><button class="clear-button hidden" id="retry-sql" type="button">重新练习本题</button><button class="clear-button" id="fullscreen-sql" type="button">全屏</button><span id="sql-feedback" aria-live="polite"></span></div>
             <div class="result-panel"><div class="result-heading"><b>查询结果</b><span id="result-summary">等待执行</span></div><div class="table-wrap"><table id="sql-result-table"><thead></thead><tbody id="sql-results"><tr class="empty-row"><td>运行查询后，在这里查看真实结果。</td></tr></tbody></table></div><div class="result-footer"><button class="text-button hidden" id="expand-sql-results" type="button">展开全部结果</button><span class="result-export"><button class="text-button" id="export-sql-csv" type="button" disabled>导出 CSV</button><button class="text-button" id="export-sql-excel" type="button" disabled>导出 Excel</button></span></div></div>
           </section>
         </div>
@@ -106,7 +106,7 @@
           <aside class="lesson-sidebar teaching-sidebar" id="excel-teaching"></aside>
           <section>
             <div class="excel-workspace"><div class="workbook-top"><div class="window-dots"><i></i><i></i><i></i></div><b>Global_Logistics_Automation.xlsx</b><span>真实抽样已加载</span></div><div class="practice-switcher"><div id="excel-question-tabs" class="question-tabs"></div><button class="lesson-picker excel-picker" id="excel-lesson-picker" type="button">切换课程</button></div><article class="question-card excel-question-card" id="excel-question-card"></article><div class="answer-options hidden" id="excel-choice-options"></div><div class="formula-bar"><b>fx</b><input id="formula-input" aria-label="Excel 公式输入栏" autocomplete="off"><button id="validate-formula" type="button">验证公式</button></div><div class="formula-result" id="formula-result" aria-live="polite">输入公式后，系统会基于 200 行真实样本计算结果。</div><div class="spreadsheet-wrap"><table class="spreadsheet" id="excel-preview-table"><thead></thead><tbody></tbody></table></div><div class="sheet-tabs"><button class="active">PracticeSample</button><button>RawData</button><button>CarrierPerformance</button><span>＋</span></div></div>
-            <div class="exercise-note"><span class="module-icon excel">▦</span><div><b id="formula-feedback-title">公式反馈</b><p id="formula-feedback">支持 COUNTIF(S)、SUMIFS、AVERAGEIFS；允许字段名或 RawData!$列:$列 写法。</p></div><button class="outline-button hidden" id="show-formula-answer" type="button">查看参考答案</button></div>
+            <div class="exercise-note"><span class="module-icon excel">▦</span><div><b id="formula-feedback-title">公式反馈</b><p id="formula-feedback">支持 COUNTIF(S)、SUMIFS、AVERAGEIFS；允许字段名或 RawData!$列:$列 写法。</p></div><button class="outline-button hidden" id="show-formula-answer" type="button">查看参考答案</button><button class="outline-button hidden" id="retry-excel" type="button">重新练习本题</button></div>
           </section>
         </div>
       </section>
@@ -119,7 +119,7 @@
             <div class="practice-switcher"><div id="bi-question-tabs" class="question-tabs"></div><button class="lesson-picker bi-picker" id="bi-lesson-picker" type="button">切换课程</button></div>
             <article class="question-card" id="bi-question-card"></article>
             <div class="answer-options" id="bi-choice-options"></div>
-            <div class="feedback-state bi-feedback" id="bi-feedback" aria-live="polite">完成选择后，这里会显示判断依据与作品检查点。</div>
+            <div class="feedback-state bi-feedback" id="bi-feedback" aria-live="polite">完成选择后，这里会显示判断依据与作品检查点。</div><button class="outline-button hidden" id="retry-bi" type="button">重新练习本题</button>
             <section class="bi-preview"><div class="preview-top"><span class="preview-led"></span><b>Global Logistics BI Dashboard</b><small>真实 SQLite 聚合</small></div><div class="bi-chart-grid"><div class="bi-chart-card"><b>月度 OTD 趋势</b><div id="chart-otd" class="bi-chart"></div></div><div class="bi-chart-card"><b>承运商 OTD 对标</b><div id="chart-carrier" class="bi-chart"></div></div><div class="bi-chart-card"><b>运输方式运费分布</b><div id="chart-cost" class="bi-chart"></div></div></div><div class="preview-caption"><b>真实作品参考画布</b><p id="bi-caption">图表加载后，可结合本课练习把构建决策映射到最终驾驶舱。</p></div></section>
           </section>
         </div>
