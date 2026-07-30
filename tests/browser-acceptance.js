@@ -98,8 +98,8 @@
       assert(context.doc.querySelector('#sql-teaching').textContent.includes('本课目标'), 'S01 显示教学目标与知识讲解');
       setInput(context.doc.querySelector('#sql-editor'), 'SELECT ShipmentID FROM shipments LIMIT 1;');
       click(context.doc, '#run-sql');
-      await waitFor(() => context.doc.querySelector('#sql-feedback').textContent.includes('参考解法'), 'SQL 错误后显示参考解法');
-      assert(context.doc.querySelector('#sql-feedback').textContent.includes(context.diagnostics.sqlLessons.S01.questions[0].answer), 'SQL 错误反馈包含可复现的标准答案');
+      await waitFor(() => context.diagnostics.getState().attempts['S01-0'] === 1, 'SQL 业务结果不一致也计入一次尝试');
+      assert(!context.doc.querySelector('#sql-feedback').textContent.includes(context.diagnostics.sqlLessons.S01.questions[0].answer), '前三次以内只给方向，不提前展开完整答案');
       await completeSqlLesson(context, 'S01');
       assert(context.diagnostics.lessonComplete('S01'), 'S01 三题完成后课程状态为已完成');
       assert(context.diagnostics.isLessonUnlocked('S02'), 'S01 完成后自动解锁 S02');
@@ -116,6 +116,11 @@
       await waitFor(() => context.diagnostics.getState().attempts['S02-0'] === 3, 'SQL 错误尝试记录 3 次');
       assert(context.doc.querySelector('#sql-feedback').textContent.includes(context.diagnostics.sqlLessons.S02.questions[0].answer), 'SQL 错误 3 次后显示标准答案');
       assert(!context.doc.querySelector('#retry-sql').classList.contains('hidden'), 'SQL 错误 3 次后显示重新练习入口');
+      setInput(context.doc.querySelector('[data-knowledge-note="S02"][data-note-index="0"]'), 'COUNT(*) 需要起别名 ShipmentCount，才能在排序中引用。');
+      assert(context.diagnostics.getState().knowledgeNotes['S02-0']?.content.includes('ShipmentCount'), '本题知识笔记可自动保存');
+
+      context = await loadSchool();
+      assert(context.diagnostics.getState().knowledgeNotes['S02-0']?.content.includes('ShipmentCount'), '刷新后保留知识笔记与学习档案');
 
       click(context.doc, '#course-list [data-open-lesson="E01"]');
       assert(context.doc.querySelector('#excel-teaching').textContent.includes('本课目标'), 'E01 显示教学目标与知识讲解');

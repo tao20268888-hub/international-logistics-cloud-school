@@ -295,3 +295,31 @@
   .celebration-layer { display: none; }
   .celebration-banner { transition: none; }
 }
+
+/* Learner-owned knowledge notes: capture the explanation where the question happens. */
+.knowledge-note { margin: 0; padding: 15px 16px 13px; border-top: 1px solid var(--line); background: linear-gradient(100deg, rgba(26,43,82,.82), rgba(12,22,46,.96)); }
+.knowledge-note header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.knowledge-note-kicker { display: block; color: #8dbcf4; font: 9px "DM Mono"; letter-spacing: .1em; }
+.knowledge-note h3 { margin: 5px 0 0; color: #e0edff; font-size: 13px; }
+.knowledge-note > p { margin: 9px 0; color: #95a9c9; font-size: 11px; line-height: 1.6; }
+.knowledge-note textarea { display: block; width: 100%; min-height: 92px; resize: vertical; border: 1px solid rgba(115,155,219,.32); border-radius: 8px; outline: 0; background: rgba(5,13,31,.7); color: #d8e7fa; padding: 10px 11px; font: 11px/1.7 "Noto Sans SC", Arial, sans-serif; }
+.knowledge-note textarea:focus { border-color: #68b8ff; box-shadow: 0 0 0 3px rgba(72,168,255,.12); }
+.knowledge-note footer { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-top: 8px; color: #7288aa; font-size: 10px; }
+.knowledge-note .outline-button { flex: none; padding: 7px 10px; }
+.knowledge-note-excel { background: linear-gradient(100deg, rgba(22,67,60,.62), rgba(12,25,45,.96)); }
+.knowledge-note-excel .knowledge-note-kicker { color: #84e0b9; }.knowledge-note-excel textarea:focus { border-color: #54d3a1; box-shadow: 0 0 0 3px rgba(50,208,160,.12); }
+.knowledge-note-bi { background: linear-gradient(100deg, rgba(58,42,94,.62), rgba(12,22,46,.96)); }
+.knowledge-note-bi .knowledge-note-kicker { color: #bea6ff; }.knowledge-note-bi textarea:focus { border-color: #b194ff; box-shadow: 0 0 0 3px rgba(165,130,255,.12); }
+.note-storage-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 0 0 18px; padding: 17px 19px; border: 1px solid rgba(255,191,105,.25); border-radius: 13px; background: linear-gradient(105deg, rgba(88,61,30,.32), rgba(17,28,53,.9)); }
+.note-storage-card span, .note-storage-card b { display: block; }.note-storage-card span { color: #ffc282; font: 9px "DM Mono"; letter-spacing: .1em; }.note-storage-card b { margin-top: 5px; color: #edf4ff; font-size: 16px; }.note-storage-card p { max-width: 680px; margin: 6px 0 0; color: #9cadc8; font-size: 11px; line-height: 1.6; }
+.knowledge-notes-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.knowledge-note-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-left: 3px solid var(--sql); border-radius: 12px; background: linear-gradient(145deg, #121d3b, #0c162d); }.knowledge-note-card.excel { border-left-color: var(--excel); }.knowledge-note-card.bi { border-left-color: var(--bi); }
+.knowledge-note-card header, .knowledge-note-card footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.knowledge-note-card header small { color: #7588a7; font-size: 9px; }.knowledge-note-card h3 { margin: 12px 0 7px; color: #e1ebfb; font-size: 13px; line-height: 1.55; }.knowledge-note-card > p { min-height: 52px; margin: 0; color: #aab9d0; font-size: 11px; line-height: 1.7; white-space: pre-wrap; }.knowledge-note-card footer { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(151,174,225,.13); }.knowledge-note-card footer > span { color: #7991b5; font-size: 9px; }.knowledge-note-card footer > div { display: flex; gap: 8px; }.knowledge-note-card .note-delete { color: #d98a98; }
+.notes-empty { grid-column: 1 / -1; padding: 48px 20px; border: 1px dashed rgba(127,164,226,.25); border-radius: 13px; color: #92a4c3; text-align: center; }.notes-empty > span { display: grid; place-items: center; width: 46px; height: 46px; margin: auto; border-radius: 50%; background: rgba(255,191,105,.12); color: #ffc282; font-size: 19px; }.notes-empty h3 { margin: 11px 0 5px; color: #dce9fc; font-size: 14px; }.notes-empty p { max-width: 470px; margin: 0 auto 16px; font-size: 11px; line-height: 1.65; }
+
+@media (max-width: 760px) {
+  .knowledge-note header, .knowledge-note footer, .note-storage-card { align-items: flex-start; flex-direction: column; }
+  .knowledge-note .outline-button { width: 100%; }
+  .knowledge-notes-list { grid-template-columns: 1fr; }
+  .note-storage-card .ghost-button { width: 100%; }
+}

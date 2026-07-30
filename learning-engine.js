@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const DEFAULT_STATE_VERSION = 3;
-  const MAP_FIELDS = ['answers', 'attempts', 'hints', 'biChecks', 'curriculumHints', 'mistakes', 'feedbacks', 'drafts', 'lessonCompletedAt'];
+  const DEFAULT_STATE_VERSION = 4;
+  const MAP_FIELDS = ['answers', 'attempts', 'hints', 'biChecks', 'curriculumHints', 'mistakes', 'feedbacks', 'drafts', 'lessonCompletedAt', 'knowledgeNotes'];
 
   function isRecord(value) {
     return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -20,11 +20,12 @@
     });
     state.sqlQuestion = Number.isInteger(Number(state.sqlQuestion)) ? Math.max(0, Number(state.sqlQuestion)) : 0;
     state.excelQuestion = Number.isInteger(Number(state.excelQuestion)) ? Math.max(0, Number(state.excelQuestion)) : 0;
-    state.currentView = ['home', 'path', 'sql', 'excel', 'bi', 'map', 'review'].includes(state.currentView) ? state.currentView : 'home';
+    state.currentView = ['home', 'path', 'sql', 'excel', 'bi', 'map', 'review', 'notes'].includes(state.currentView) ? state.currentView : 'home';
     return state;
   }
 
   function createStateStore({ key, legacyKeys = [], defaults, version = DEFAULT_STATE_VERSION }) {
+    const backupKey = `${key}-backup`;
     function readKey(storageKey) {
       try {
         const text = localStorage.getItem(storageKey);
@@ -34,15 +35,31 @@
       }
     }
 
+    function mergeLegacyStates(items) {
+      const normalized = items.map(item => normalizeState(item, defaults, version));
+      if (!normalized.length) return normalizeState(null, defaults, version);
+      const state = normalizeState(normalized[0], defaults, version);
+      normalized.slice(1).forEach(candidate => {
+        MAP_FIELDS.forEach(field => {
+          Object.entries(candidate[field] || {}).forEach(([itemKey, value]) => {
+            if (field === 'answers') state.answers[itemKey] = state.answers[itemKey] || value === true;
+            else if (field === 'attempts' || field === 'hints') state[field][itemKey] = Math.max(Number(state[field][itemKey] || 0), Number(value || 0));
+            else if (!(itemKey in state[field])) state[field][itemKey] = value;
+          });
+        });
+      });
+      return state;
+    }
+
     function load() {
-      let raw = readKey(key);
-      if (!raw) {
-        for (const legacyKey of legacyKeys) {
-          raw = readKey(legacyKey);
-          if (raw) break;
-        }
+      const primary = readKey(key);
+      const backup = readKey(backupKey);
+      let state;
+      if (primary) state = normalizeState(primary, defaults, version);
+      else {
+        const legacy = legacyKeys.map(readKey).filter(Boolean);
+        state = legacy.length ? mergeLegacyStates(legacy) : normalizeState(backup, defaults, version);
       }
-      const state = normalizeState(raw, defaults, version);
       save(state);
       return state;
     }
@@ -50,14 +67,16 @@
     function save(state) {
       const normalized = normalizeState(state, defaults, version);
       try {
-        localStorage.setItem(key, JSON.stringify(normalized));
+        const serialized = JSON.stringify(normalized);
+        localStorage.setItem(key, serialized);
+        localStorage.setItem(backupKey, serialized);
       } catch {
         // 页面仍可继续使用；只在浏览器明确禁用存储时失去持久化能力。
       }
       return normalized;
     }
 
-    return { key, load, save, normalize: state => normalizeState(state, defaults, version) };
+    return { key, backupKey, load, save, normalize: state => normalizeState(state, defaults, version) };
   }
 
   function sqlWithoutCommentsAndLiterals(sql) {

@@ -4,14 +4,14 @@ const ENGINE = window.CloudSchoolEngine;
 const COURSE_SOURCE = window.CloudSchoolCourseData;
 if (!ENGINE || !COURSE_SOURCE?.courses?.length) throw new Error('学习引擎或统一课程数据未加载。');
 
-const DEFAULT_STORAGE_KEY = 'il-cloud-school-learning-v3';
-const LEGACY_STORAGE_KEY = 'il-cloud-school-learning-v2';
+const DEFAULT_STORAGE_KEY = 'il-cloud-school-learning-v4';
+const LEGACY_STORAGE_KEYS = ['il-cloud-school-learning-v3', 'il-cloud-school-learning-v2'];
 const requestedStorageKey = new URLSearchParams(window.location.search).get('storageKey');
 const STORAGE_KEY = requestedStorageKey && /^il-cloud-school-[a-z0-9-]+$/i.test(requestedStorageKey) ? requestedStorageKey : DEFAULT_STORAGE_KEY;
 const SQL_DATA_URL = 'data/logistics_training.sqlite';
 const SQL_WASM_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/';
 const NUMBER_FORMAT = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const labels = { home: '首页 / 学习总览', path: '学习路径 / 30课', sql: '实验室 / SQL', excel: '实验室 / Excel', bi: '实验室 / BI', map: '知识图谱 / 30课', review: '学习闭环 / 错题复习' };
+const labels = { home: '首页 / 学习总览', path: '学习路径 / 30课', sql: '实验室 / SQL', excel: '实验室 / Excel', bi: '实验室 / BI', map: '知识图谱 / 30课', review: '学习闭环 / 错题复习', notes: '学习闭环 / 我的知识笔记' };
 const rawHeaders = ['ShipmentID', 'ClientName', 'Route', 'RouteRegion', 'TransportMode', 'TransportModeZH', 'Status', 'Carrier', 'StatusZH', 'OrderDate', 'PickupDate', 'DepartureDate', 'TransitHubDate', 'ArrivalPortDate', 'CustomsClearanceDate', 'EstimatedDeliveryDate', 'ActualDeliveryDate', 'PODConfirmDate', 'FreightCostUSD', 'ChargeableWeightKG', 'DelayHours', 'TotalTransitHours', 'DelayCategory', 'Month', 'Quarter', 'IsHighValue', 'IsOnTime', 'IsDelayed', 'IsOutlier_3Sigma', 'CongestionIndex', 'RouteSaturation', 'FirstMileHours', 'LineHaulHours', 'CustomsHours', 'LastMileHours', 'DoD', 'BaseFreight', 'FuelSurcharge', 'DetentionFee', 'CustomsDuty', 'GrossWeightKG', 'WeightRatio', 'DamageLevel', 'IsDamaged', 'IsLost', 'ClaimStatus', 'IsClaim', 'ClaimAmount', 'IsAbnormalCost'];
 
 const courseCatalog = COURSE_SOURCE.courses;
@@ -54,13 +54,13 @@ const BADGE_DEFINITIONS = [
 function newState() {
   return {
     version: ENGINE.DEFAULT_STATE_VERSION,
-    answers: {}, attempts: {}, hints: {}, feedbacks: {}, mistakes: {}, drafts: {}, lessonCompletedAt: {}, curriculumHints: {},
+    answers: {}, attempts: {}, hints: {}, feedbacks: {}, mistakes: {}, drafts: {}, lessonCompletedAt: {}, curriculumHints: {}, knowledgeNotes: {},
     activeSql: 'S01', activeExcel: 'E01', activeBi: 'B01', sqlQuestion: 0, excelQuestion: 0, biQuestion: 0,
     currentView: 'home', lastLesson: 'S01', detailCourse: 'S01', badges: {}, reviewingKey: null,
     studyStreak: { current: 0, best: 0, lastDate: null, activeDates: [] }
   };
 }
-const stateStore = ENGINE.createStateStore({ key: STORAGE_KEY, legacyKeys: STORAGE_KEY === DEFAULT_STORAGE_KEY ? [LEGACY_STORAGE_KEY] : [], defaults: newState() });
+const stateStore = ENGINE.createStateStore({ key: STORAGE_KEY, legacyKeys: STORAGE_KEY === DEFAULT_STORAGE_KEY ? LEGACY_STORAGE_KEYS : [], defaults: newState() });
 let state = stateStore.load();
 let currentFilter = 'all';
 let reviewFilter = 'all';
@@ -73,6 +73,22 @@ function toast(message, type = '') { const el = $('#toast'); el.textContent = me
 function setRuntimeStatus(id, text, type) { const node = $(id); if (!node) return; node.textContent = text; node.className = `library-status ${type}`; }
 function lessonFor(id) { return sqlLessons[id] || excelLessons[id] || biLessons[id]; }
 function answerKey(id, index) { return `${id}-${index}`; }
+function noteFor(id, index) { return state.knowledgeNotes[answerKey(id, index)] || null; }
+function saveKnowledgeNote(id, index, content) {
+  const key = answerKey(id, index); const clean = String(content || '').trim();
+  if (clean) state.knowledgeNotes[key] = { id, index, content: clean, updatedAt: new Date().toISOString() };
+  else delete state.knowledgeNotes[key];
+  saveState();
+}
+function formatNoteTime(value) {
+  if (!value) return '尚未保存';
+  const date = new Date(value); return Number.isNaN(date.getTime()) ? '已保存' : `更新于 ${date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
+}
+function renderPracticeNote(selector, id, index, type) {
+  const node = $(selector); if (!node) return;
+  const note = noteFor(id, index); const course = courseById[id];
+  node.innerHTML = `<section class="knowledge-note knowledge-note-${type}"><header><div><span class="knowledge-note-kicker">KNOWLEDGE CAPTURE · ${id} / 练习 ${index + 1}</span><h3>本题知识笔记</h3></div><button class="outline-button" data-save-note="${id}" data-note-index="${index}" type="button">保存笔记</button></header><p>把 AI 的解释、自己的易错点或复现步骤记在这里。内容会和本题一起保存，可随时修改。</p><textarea data-knowledge-note="${id}" data-note-index="${index}" aria-label="${course.title} 练习 ${index + 1} 的知识笔记" placeholder="例如：COUNT(*) 统计的是分组后的运单数量；别名 ShipmentCount 才能用于排序。">${escapeHtml(note?.content || '')}</textarea><footer><span>${note?.content ? formatNoteTime(note.updatedAt) : '尚未记录：把本题的关键理解留在这里'}</span><button class="text-button ${note?.content ? '' : 'hidden'}" data-delete-note="${id}" data-note-index="${index}" type="button">清空本题笔记</button></footer></section>`;
+}
 function lessonQuestionCount(id) { return lessonFor(id)?.questions.length || 0; }
 function completedQuestions(id) { return Array.from({ length: lessonQuestionCount(id) }, (_, index) => state.answers[answerKey(id, index)] === true).filter(Boolean).length; }
 function lessonComplete(id) { return lessonQuestionCount(id) === 3 && completedQuestions(id) === 3; }
@@ -120,7 +136,7 @@ function registerQuestionSuccess(id, index) {
   if (mastered) celebrate('错题已掌握', `${id} · 练习 ${index + 1} 已通过重做验证。`, 'review');
   return mastered;
 }
-function refreshLearningSurfaces() { renderReviewBook(); renderLearningLoop(); renderKnowledgeMap(); }
+function refreshLearningSurfaces() { renderReviewBook(); renderKnowledgeNotes(); renderLearningLoop(); renderKnowledgeMap(); }
 
 function localDateKey(value = new Date()) {
   const date = value instanceof Date ? value : new Date(`${value}T12:00:00`); const pad = number => String(number).padStart(2, '0');
@@ -186,6 +202,7 @@ function renderNextLesson() {
 function renderLearningLoop() {
   const entries = mistakeEntries(); const pending = entries.filter(([, item]) => reviewStatus(item) === 'pending').length; const reviewing = entries.filter(([, item]) => reviewStatus(item) === 'reviewing').length; const mastered = entries.filter(([, item]) => reviewStatus(item) === 'mastered').length;
   $('#review-nav-count').textContent = pending + reviewing; $('#hero-review-count').textContent = pending + reviewing; $('#review-open-count').textContent = pending + reviewing;
+  $('#notes-nav-count').textContent = Object.values(state.knowledgeNotes || {}).filter(note => note?.content).length;
   $('#review-home-copy').textContent = entries.length ? `共 ${entries.length} 道错题，已掌握 ${mastered} 道；${pending + reviewing} 道等待继续复习。` : '完成练习后，错误答案会自动进入错题本。';
   const streak = state.studyStreak || { current: 0, best: 0, activeDates: [] }; $('#streak-days').textContent = streak.current || 0; $('#streak-copy').textContent = streak.current ? `最佳连续 ${streak.best || streak.current} 天。今天已完成学习记录。` : '完成一道练习，点亮今天的学习记录。';
   const today = new Date(); const active = new Set(streak.activeDates || []); $('#streak-week').innerHTML = Array.from({ length: 7 }, (_, offset) => { const date = new Date(today); date.setDate(today.getDate() - (6 - offset)); const key = localDateKey(date); return `<span class="${active.has(key) ? 'active' : ''}" title="${key}"><i></i><small>${['日','一','二','三','四','五','六'][date.getDay()]}</small></span>`; }).join('');
@@ -234,13 +251,23 @@ function renderReviewBook() {
   const visible = entries.filter(([, item]) => reviewFilter === 'all' || reviewStatus(item) === reviewFilter); $('#review-list-count').textContent = `${visible.length} 道错题`;
   $('#review-list').innerHTML = visible.length ? visible.map(([key, item]) => { const course = courseById[item.id]; const question = lessonFor(item.id)?.questions[item.index]; const status = reviewStatus(item); const label = { pending: '待复习', reviewing: '复习中', mastered: '已掌握' }[status]; return `<article class="review-card ${status}"><header><div><span class="tag ${course.type}">${item.id} · 练习 ${item.index + 1}</span><h3>${escapeHtml(question?.task || '课程练习')}</h3></div><strong>${label}</strong></header><div class="review-answers"><section><span>你的错误答案</span><pre>${escapeHtml(item.input || '—')}</pre></section><section><span>标准答案</span><pre>${escapeHtml(item.expected || question?.answer || '—')}</pre></section></div><p>${escapeHtml(item.message || '重新完成本题以验证掌握状态。')}</p><footer><small>错误记录 ${item.attempts || 1} 次 · ${escapeHtml(course.checkpoint.module)}</small><button class="${status === 'mastered' ? 'ghost-button' : 'primary-button'}" data-review-key="${key}" type="button">${status === 'mastered' ? '再次查看课程' : status === 'reviewing' ? '继续重做' : '开始重做'}</button></footer></article>`; }).join('') : `<div class="review-empty"><span>✓</span><h3>${entries.length ? '当前筛选下没有错题' : '还没有错题记录'}</h3><p>${entries.length ? '切换筛选状态查看其他复习记录。' : '做错的题会自动进入这里，并保留你的答案和标准答案。'}</p><button class="primary-button" data-view-link="path">继续学习</button></div>`;
 }
+function renderKnowledgeNotes() {
+  const list = $('#knowledge-notes-list'); if (!list) return;
+  const entries = Object.entries(state.knowledgeNotes || {}).filter(([, note]) => note?.content && courseById[note.id]).sort((a, b) => String(b[1].updatedAt || '').localeCompare(String(a[1].updatedAt || '')));
+  $('#knowledge-note-count').textContent = `${entries.length} 条已保存`;
+  $('#knowledge-note-storage').textContent = `当前学习档案保存在此浏览器（${STORAGE_KEY}）。同一浏览器访问 GitHub Pages 后刷新会保留；更换设备或无痕窗口时需要重新开始。`;
+  list.innerHTML = entries.length ? entries.map(([key, note]) => {
+    const course = courseById[note.id]; const question = lessonFor(note.id)?.questions[note.index];
+    return `<article class="knowledge-note-card ${course.type}"><header><span class="tag ${course.type}">${note.id} · 练习 ${note.index + 1}</span><small>${formatNoteTime(note.updatedAt)}</small></header><h3>${escapeHtml(question?.task || course.title)}</h3><p>${escapeHtml(note.content)}</p><footer><span>${escapeHtml(course.checkpoint.module)}</span><div><button class="text-button" data-open-note="${key}" type="button">打开并修改 →</button><button class="text-button note-delete" data-delete-note="${note.id}" data-note-index="${note.index}" type="button">删除</button></div></footer></article>`;
+  }).join('') : `<div class="notes-empty"><span>✦</span><h3>还没有保存的知识笔记</h3><p>在任意 SQL、Excel 或 BI 练习下方写入 AI 解答或自己的理解，它会自动归档到这里。</p><button class="primary-button" data-view-link="path" type="button">去选择一节课程</button></div>`;
+}
 function updateProgress(options = {}) {
   const sql = completedCourseCount('sql'); const excel = completedCourseCount('excel'); const bi = completedCourseCount('bi'); const total = sql + excel + bi; const percent = Math.round(total / 30 * 100);
   syncBadges(options.announceBadges !== false);
   $('#completed-count').textContent = total; $('#home-percent').textContent = `${percent}%`; $('#progress-ring').style.setProperty('--p', `${percent}%`); $('#sidebar-progress').style.width = `${percent}%`;
   $('#sidebar-progress-text').textContent = `已完成 ${total} / 30 课`; $('#sql-progress').textContent = `${sql} / 10`; $('#excel-progress').textContent = `${excel} / 10`; $('#bi-progress').textContent = `${bi} / 10`;
   $('#motivation-copy').textContent = total === 30 ? '30课全部完成，你已跑通作品复现路径。' : total < 6 ? `已完成 ${total} 课，稳步推进。` : total < 20 ? `已完成 ${total}/30 课，作品能力正在成形。` : `已完成 ${total}/30 课，距离完整复现只差 ${30 - total} 课。`;
-  renderNextLesson(); renderCourses(); renderKnowledgeMap(); renderReviewBook(); renderLearningLoop(); saveState();
+  renderNextLesson(); renderCourses(); renderKnowledgeMap(); renderReviewBook(); renderKnowledgeNotes(); renderLearningLoop(); saveState();
 }
 
 function openView(view, options = {}) {
@@ -249,6 +276,7 @@ function openView(view, options = {}) {
   $('#breadcrumb').innerHTML = (labels[view] || view).replace(' / ', ' <span>/</span> '); $('.sidebar').classList.remove('open'); window.scrollTo({ top: 0, behavior: 'smooth' });
   if (view === 'bi') setTimeout(renderBiCharts, 30);
   if (view === 'review') renderReviewBook();
+  if (view === 'notes') renderKnowledgeNotes();
   if (options.persist !== false) { state.currentView = view; saveState(); }
 }
 function enterLesson(id, questionIndex = 0, options = {}) {
@@ -323,6 +351,7 @@ function renderSqlLab() {
   }
   $('#retry-sql').classList.toggle('hidden', !attemptsExhausted(id, index));
   applyFeedback(id, index, '#sql-feedback');
+  renderPracticeNote('#sql-practice-note', id, index, 'sql');
   $('#run-sql').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#run-sql').textContent = state.answers[key] ? '✓ 本题已通过' : attemptsExhausted(id, index) ? '已达 3 次上限' : '▶ 执行查询';
   $('#complete-sql').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`;
 }
@@ -368,8 +397,8 @@ function markSqlAttempt(result) {
     syncLessonCompletion(id); saveState(); renderSqlLab(); updateProgress(); return true;
   }
   const exhausted = state.attempts[key] >= 3; if (exhausted) state.hints[`hint-${id}-${index}`] = 3;
-  const message = exhausted ? '3 次尝试已用完，下面给出完整参考解法；请比较字段、条件、聚合和排序。' : `业务结果与目标不同，还可尝试 ${3 - state.attempts[key]} 次。下面给出参考解法，等价写法同样可以判对。`;
-  recordMistake(id, index, 'sql', $('#sql-editor').value, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', message, solution }); saveState(); renderSqlLab(); refreshLearningSurfaces(); return false;
+  const message = exhausted ? '3 次尝试已用完，下面给出完整参考解法；请比较字段、条件、聚合和排序。' : `业务结果与目标不同，这是第 ${state.attempts[key]} 次尝试；还可尝试 ${3 - state.attempts[key]} 次。`;
+  recordMistake(id, index, 'sql', $('#sql-editor').value, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', message, solution: exhausted ? solution : '' }); saveState(); renderSqlLab(); refreshLearningSurfaces(); return false;
 }
 
 function markSqlErrorAttempt(error, query) {
@@ -380,6 +409,16 @@ function markSqlErrorAttempt(error, query) {
   const detail = friendlySqlError(error, query); const message = exhausted ? `${detail} 本题已达到 3 次尝试上限，下面给出完整参考解法。` : `${detail} 这是第 ${state.attempts[key]} 次尝试，还可尝试 ${3 - state.attempts[key]} 次。`;
   recordMistake(id, index, 'sql', query, question.answer, message); saveFeedback(id, index, { type: exhausted ? 'warning' : 'error', title: exhausted ? '已达到尝试上限' : '查询未执行', message, solution: exhausted ? question.answer : '' });
   clearSqlResults(); saveState(); renderSqlLab(); refreshLearningSurfaces(); return false;
+}
+
+function executeSqlPractice() {
+  const query = $('#sql-editor').value;
+  if (!sqlRuntime.db) { toast('真实数据库尚未连接。', 'warning'); return; }
+  try {
+    const result = runSql(query); renderSqlResult(result); markSqlAttempt(result);
+  } catch (error) {
+    runtimeMetrics.lastError = String(error?.stack || error); markSqlErrorAttempt(error, query);
+  }
 }
 
 function columnNumber(letter) { return letter.toUpperCase().split('').reduce((total, character) => total * 26 + character.charCodeAt(0) - 64, 0); }
@@ -445,7 +484,7 @@ function renderExcelLab() {
   $('#formula-result').textContent = isFormula ? '输入公式后，系统将基于 200 行真实样本计算。' : '请选择最符合真实作品复现要求的答案。'; $('#formula-feedback-title').textContent = isFormula ? '公式反馈' : '构建反馈'; $('#formula-feedback').textContent = isFormula ? '支持 COUNTIF(S)、SUMIFS、AVERAGEIFS；按真实样本结果判题。' : '选择后会显示你的答案、标准答案、判断依据和作品检查点。';
   if (exhausted && !state.feedbacks[key]?.solution) saveFeedback(id, index, { type: 'warning', title: '已达到尝试上限', message: '本题已达到 3 次尝试上限，下面给出可直接复现的参考答案。', resultText: `解题思路：${question.hints.join(' ')}`, solution: question.answer });
   $('.exercise-note').classList.remove('feedback-success', 'feedback-error', 'feedback-warning'); $('#show-formula-answer').classList.toggle('hidden', !revealable); $('#show-formula-answer').textContent = isFormula ? '查看参考公式' : '查看标准答案'; $('#retry-excel').classList.toggle('hidden', !exhausted);
-  $('#complete-excel').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; renderExcelPreview(); applyExcelFeedback(id, index);
+  $('#complete-excel').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; renderExcelPreview(); applyExcelFeedback(id, index); renderPracticeNote('#excel-practice-note', id, index, 'excel');
 }
 function markExcelAttempt(actual, inputFormula) {
   const id = state.activeExcel; const index = state.excelQuestion; const question = excelLessons[id].questions[index]; const key = answerKey(id, index); const expected = evaluateFormula(question.answer);
@@ -483,7 +522,7 @@ function renderBiLab() {
   const exhausted = attemptsExhausted(id, index); const done = Boolean(state.answers[key]);
   if (exhausted && !state.feedbacks[key]?.solution) saveFeedback(id, index, { type: 'warning', title: '已达到尝试上限', message: '本题已达到 3 次尝试上限，下面给出可直接复现的参考答案。', resultText: `判断依据：${question.explanation}`, solution: question.answer });
   $('#bi-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${done ? '· 已通过 ✓' : exhausted ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'bi')}`;
-  $('#bi-choice-options').innerHTML = renderChoiceOptions(question, 'bi', done || exhausted); $('#retry-bi').classList.toggle('hidden', !exhausted); $('#complete-bi').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; applyBiFeedback(id, index); renderBiCharts();
+  $('#bi-choice-options').innerHTML = renderChoiceOptions(question, 'bi', done || exhausted); $('#retry-bi').classList.toggle('hidden', !exhausted); $('#complete-bi').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; applyBiFeedback(id, index); renderPracticeNote('#bi-practice-note', id, index, 'bi'); renderBiCharts();
 }
 function sqlRows(query) { const result = runSql(query); return (result.values || []).map(row => Object.fromEntries(result.columns.map((column, index) => [column, row[index]]))); }
 function renderBiCharts() {
@@ -519,15 +558,6 @@ let eventsBound = false;
 function bindEvents() {
   if (eventsBound) return; eventsBound = true;
   document.addEventListener('click', event => {
-    const runButton = event.target.closest('#run-sql');
-    if (!runButton) return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    const query = $('#sql-editor').value;
-    if (!sqlRuntime.db) { toast('真实数据库尚未连接。', 'warning'); return; }
-    try { const result = runSql(query); renderSqlResult(result); markSqlAttempt(result); }
-    catch (error) { runtimeMetrics.lastError = String(error?.stack || error); markSqlErrorAttempt(error, query); }
-  }, true);
-  document.addEventListener('click', event => {
     const viewLink = event.target.closest('[data-view-link]'); if (viewLink?.dataset.viewLink) { event.preventDefault(); openView(viewLink.dataset.viewLink); return; }
     const animationButton = event.target.closest('[data-watch-animation]'); if (animationButton?.dataset.watchAnimation) { event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation(); playLessonAnimation(animationButton.dataset.watchAnimation); return; }
     const lessonButton = event.target.closest('[data-open-lesson]'); if (lessonButton?.dataset.openLesson) { event.preventDefault(); openLesson(lessonButton.dataset.openLesson); return; }
@@ -539,16 +569,20 @@ function bindEvents() {
     const excelChoice = event.target.closest('[data-excel-choice]'); if (excelChoice) { markGuidedAttempt('excel', excelChoice.dataset.excelChoice); return; }
     const biChoice = event.target.closest('[data-bi-choice]'); if (biChoice) { markGuidedAttempt('bi', biChoice.dataset.biChoice); return; }
     const reviewButton = event.target.closest('[data-review-key]'); if (reviewButton?.dataset.reviewKey) { startMistakeReview(reviewButton.dataset.reviewKey); }
+    const saveNoteButton = event.target.closest('[data-save-note]'); if (saveNoteButton) { const id = saveNoteButton.dataset.saveNote; const index = Number(saveNoteButton.dataset.noteIndex); const input = document.querySelector(`[data-knowledge-note="${id}"][data-note-index="${index}"]`); saveKnowledgeNote(id, index, input?.value || ''); renderPracticeNote(id.startsWith('S') ? '#sql-practice-note' : id.startsWith('E') ? '#excel-practice-note' : '#bi-practice-note', id, index, lessonType(id)); renderKnowledgeNotes(); toast('本题知识笔记已保存。', 'success'); return; }
+    const deleteNoteButton = event.target.closest('[data-delete-note]'); if (deleteNoteButton) { const id = deleteNoteButton.dataset.deleteNote; const index = Number(deleteNoteButton.dataset.noteIndex); saveKnowledgeNote(id, index, ''); renderKnowledgeNotes(); if (state.activeSql === id) renderPracticeNote('#sql-practice-note', id, index, 'sql'); if (state.activeExcel === id) renderPracticeNote('#excel-practice-note', id, index, 'excel'); if (state.activeBi === id) renderPracticeNote('#bi-practice-note', id, index, 'bi'); toast('本题知识笔记已清空。'); return; }
+    const openNoteButton = event.target.closest('[data-open-note]'); if (openNoteButton) { const note = state.knowledgeNotes[openNoteButton.dataset.openNote]; if (note) { enterLesson(note.id, note.index); setTimeout(() => document.querySelector(`[data-knowledge-note="${note.id}"][data-note-index="${note.index}"]`)?.focus(), 60); } return; }
   });
   $$('.filter').forEach(button => button.addEventListener('click', () => { currentFilter = button.dataset.filter; $$('.filter').forEach(node => node.classList.toggle('active', node === button)); renderCourses(); }));
   $$('.review-filter').forEach(button => button.addEventListener('click', () => { reviewFilter = button.dataset.reviewFilter; $$('.review-filter').forEach(node => node.classList.toggle('active', node === button)); renderReviewBook(); }));
   $('#mobile-menu').addEventListener('click', () => $('.sidebar').classList.toggle('open'));
   $('#sql-lesson-picker').addEventListener('click', () => nextTrackLesson('sql', state.activeSql)); $('#excel-lesson-picker').addEventListener('click', () => nextTrackLesson('excel', state.activeExcel)); $('#bi-lesson-picker').addEventListener('click', () => nextTrackLesson('bi', state.activeBi));
-  $('#run-sql').addEventListener('click', () => { const query = $('#sql-editor').value; if (!sqlRuntime.db) { toast('真实数据库尚未连接。', 'warning'); return; } try { const result = runSql(query); renderSqlResult(result); markSqlAttempt(result); } catch (error) { runtimeMetrics.lastError = String(error?.stack || error); $('#sql-feedback').textContent = friendlySqlError(error, query); $('#sql-feedback').className = 'feedback-state error'; clearSqlResults(); } });
+  $('#run-sql').addEventListener('click', executeSqlPractice);
   $('#export-sql-csv').addEventListener('click', () => downloadSqlResult('csv'));
   $('#export-sql-excel').addEventListener('click', () => downloadSqlResult('excel'));
   $('#copy-sql').addEventListener('click', async () => { const value = $('#sql-editor').value; try { await navigator.clipboard.writeText(value); } catch { $('#sql-editor').select(); document.execCommand('copy'); } $('#copy-sql').textContent = '已复制 ✓'; setTimeout(() => { $('#copy-sql').textContent = '复制'; }, 1400); });
   $('#sql-editor').addEventListener('input', event => saveDraft(state.activeSql, state.sqlQuestion, event.target.value)); $('#reset-sql').addEventListener('click', () => { const key = answerKey(state.activeSql, state.sqlQuestion); state.drafts[key] = ''; if (!state.answers[key]) delete state.feedbacks[key]; saveState(); renderSqlLab(); });
+  document.addEventListener('input', event => { const input = event.target.closest('[data-knowledge-note]'); if (!input) return; saveKnowledgeNote(input.dataset.knowledgeNote, Number(input.dataset.noteIndex), input.value); });
   $('#retry-sql').addEventListener('click', () => resetPractice('sql'));
   $('#fullscreen-sql').addEventListener('click', () => { const workspace = $('.sql-workspace'); const active = workspace.classList.toggle('is-fullscreen'); document.body.classList.toggle('sql-fullscreen-open', active); $('#fullscreen-sql').textContent = active ? '退出全屏' : '全屏'; if (active) $('#sql-editor').focus(); });
   $('#complete-sql').addEventListener('click', () => lessonComplete(state.activeSql) ? toast('本课已完成，下一课已自动解锁。', 'success') : toast(`还差 ${3 - completedQuestions(state.activeSql)} 道练习。`, 'warning'));
