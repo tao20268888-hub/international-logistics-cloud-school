@@ -343,7 +343,12 @@ function renderSqlLab() {
   $('#sql-lesson-tag').textContent = `SQL · ${completedQuestions(id)}/3 题`; renderQuestionTabs(id, 'sql');
   $('#sql-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${state.answers[key] ? '· 已通过 ✓' : attemptsExhausted(id, index) ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'sql')}`;
   $('#sql-editor').value = state.drafts[key] || ''; $('#sql-editor').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#sql-editor').placeholder = '在这里输入 SQL 查询…';
-  if (sqlRuntime.lastResultKey === key && sqlRuntime.lastResult) renderSqlResult(sqlRuntime.lastResult); else { $('#result-summary').textContent = '等待执行'; clearSqlResults(); }
+  if (sqlRuntime.lastResultKey === key && sqlRuntime.lastResult) {
+    renderSqlResult(sqlRuntime.lastResult);
+  } else if (state.answers[key] && sqlRuntime.db) {
+    // A completed answer must remain useful after refresh: recreate its real, exportable result.
+    try { renderSqlResult(runSql(question.answer)); } catch { $('#result-summary').textContent = '结果恢复失败'; clearSqlResults(); }
+  } else { $('#result-summary').textContent = '等待执行'; clearSqlResults(); }
   if (attemptsExhausted(id, index) && !state.feedbacks[key]?.solution) {
     let expected = null;
     try { if (sqlRuntime.db) expected = runSql(question.answer); } catch { /* 标准答案不依赖结果计算也可展示 */ }
@@ -368,7 +373,7 @@ function friendlySqlError(error, query) {
 }
 function runSql(query) { if (!sqlRuntime.db) throw new Error('database unavailable'); const clean = ENGINE.assertReadonlySql(query); return sqlRuntime.db.exec(clean)[0] || { columns: [], values: [] }; }
 function renderSqlResult(result, expanded = false) {
-  sqlRuntime.lastResult = result; sqlRuntime.lastResultKey = answerKey(state.activeSql, state.sqlQuestion); setSqlExportEnabled(Boolean(result?.columns?.length));
+  sqlRuntime.lastResult = result; sqlRuntime.lastResultKey = answerKey(state.activeSql, state.sqlQuestion); setSqlExportEnabled(Boolean(result?.columns?.length && result?.values?.length));
   const values = result.values || []; const limit = 500; const visible = expanded ? values.slice(0, limit) : values.slice(0, 20);
   $('#sql-result-table thead').innerHTML = result.columns?.length ? `<tr>${result.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr>` : '';
   $('#sql-results').innerHTML = values.length ? visible.map(row => `<tr>${row.map(value => `<td>${escapeHtml(formatCell(value))}</td>`).join('')}</tr>`).join('') : `<tr class="empty-row"><td colspan="${Math.max(1, result.columns?.length || 1)}">查询成功，没有符合条件的记录。</td></tr>`;
@@ -379,7 +384,7 @@ function sqlReferenceSolution(question, expected = null) { return `${question.an
 function csvCell(value) { const text = value === null || value === undefined ? '' : String(value); const safe = /^[=+\-@]/.test(text) ? `'${text}` : text; return `"${safe.replace(/"/g, '""')}"`; }
 function xmlCell(value) { return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'); }
 function downloadSqlResult(format) {
-  const result = sqlRuntime.lastResult; if (!result?.columns?.length) { toast('请先成功执行一条查询，再导出结果。', 'warning'); return; }
+  const result = sqlRuntime.lastResult; if (!result?.columns?.length || !result?.values?.length) { toast('当前查询没有可导出的记录，请执行会返回真实数据的查询。', 'warning'); return; }
   const safeName = `${state.activeSql}-练习${state.sqlQuestion + 1}-查询结果`; const rows = [result.columns, ...(result.values || [])]; let content; let type; let extension;
   if (format === 'csv') { content = '\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n'); type = 'text/csv;charset=utf-8'; extension = 'csv'; }
   else { const body = rows.map((row, rowIndex) => `<Row>${row.map(value => `<Cell><Data ss:Type="${rowIndex || typeof value !== 'number' || !Number.isFinite(value) ? 'String' : 'Number'}">${xmlCell(value)}</Data></Cell>`).join('')}</Row>`).join(''); content = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="查询结果"><Table>${body}</Table></Worksheet></Workbook>`; type = 'application/vnd.ms-excel;charset=utf-8'; extension = 'xls'; }
@@ -627,6 +632,12 @@ window.CloudSchoolLabDiagnostics = {
   startMistakeReview,
   playLessonAnimation,
   getMetrics: () => ({ ...runtimeMetrics, databaseReady: sqlRuntime.dataReady }),
+  auditSqlStandardResults: () => Object.entries(sqlLessons).flatMap(([id, lesson]) => lesson.questions.map((question, index) => {
+    try {
+      const result = runSql(question.answer);
+      return { id, index, rows: result.values?.length || 0, columns: result.columns?.length || 0, exportable: Boolean(result.values?.length && result.columns?.length) };
+    } catch (error) { return { id, index, rows: 0, columns: 0, exportable: false, error: String(error?.message || error) }; }
+  })),
   storageKey: STORAGE_KEY,
   animation: {
     available: id => Boolean(window.AnimationPlayer?.isScriptAvailable(id)),

@@ -45,9 +45,9 @@
       scenario: '管理层不想看全部对象，只需要需要升级处理的低绩效承运商和路线。', objective: '区分 WHERE 与 HAVING，并在聚合后筛选风险对象。', expected: '输出需要升级处理的承运商、路线和客户清单。', module: 'CarrierPerformance / RegionRisk / ActionPlan',
       concepts: ['WHERE 在聚合前筛记录。', 'HAVING 在聚合后筛指标。', '风险阈值必须写在明确的 KPI 上。'], cards: ['OTD 可用 AVG(IsOnTime) 计算。', '聚合别名可用于排序，但筛选优先写完整表达式。'], animation: 'ready',
       questions: [
-        sql('找出延误运单数超过 500 的承运商，按延误量降序。', 'SELECT Carrier, COUNT(*) AS DelayedCount FROM shipments WHERE IsDelayed = 1 GROUP BY Carrier HAVING COUNT(*) > 500 ORDER BY DelayedCount DESC;', ['先筛延误记录。', '再按承运商聚合。', 'HAVING COUNT(*) > 500。'], 'ActionPlan 只保留高延误量承运商。'),
+        sql('找出延误运单数超过 250 的承运商，按延误量降序。', 'SELECT Carrier, COUNT(*) AS DelayedCount FROM shipments WHERE IsDelayed = 1 GROUP BY Carrier HAVING COUNT(*) > 250 ORDER BY DelayedCount DESC;', ['先筛延误记录。', '再按承运商聚合。', 'HAVING COUNT(*) > 250。'], 'ActionPlan 只保留高延误量承运商。'),
         sql('找出平均全程时效超过 200 小时的路线。', 'SELECT Route, ROUND(AVG(TotalTransitHours), 2) AS AvgTransitHours FROM shipments GROUP BY Route HAVING AVG(TotalTransitHours) > 200 ORDER BY AvgTransitHours DESC;', ['先按路线聚合。', '平均值使用 AVG。', 'HAVING AVG(TotalTransitHours) > 200。'], 'RegionRisk 能识别慢时效路线。'),
-        sql('找出运费总额超过 2000 万美元的客户。', 'SELECT ClientName, ROUND(SUM(FreightCostUSD), 2) AS TotalFreight FROM shipments GROUP BY ClientName HAVING SUM(FreightCostUSD) > 20000000 ORDER BY TotalFreight DESC;', ['按客户汇总。', '金额使用 SUM。', 'HAVING SUM(FreightCostUSD) > 20000000。'], 'ClientPerformance 显示高成本客户。')
+        sql('找出运费总额超过 200 万美元的客户。', 'SELECT ClientName, ROUND(SUM(FreightCostUSD), 2) AS TotalFreight FROM shipments GROUP BY ClientName HAVING SUM(FreightCostUSD) > 2000000 ORDER BY TotalFreight DESC;', ['按客户汇总。', '金额使用 SUM。', 'HAVING SUM(FreightCostUSD) > 2000000。'], 'ClientPerformance 显示高成本客户。')
       ]
     }),
     lesson({
@@ -86,7 +86,7 @@
       concepts: ['CTE 把复杂查询拆成可验证步骤。', '先聚合，再计算比例。', '最终结果要保留样本量避免小样本误判。'], cards: ['比例分母使用 COUNT(*)。', '使用 100.0 避免整数除法。'],
       questions: [
         sql('用 CTE 计算各区域运单量和延误率，按延误率降序。', 'WITH region_kpi AS (SELECT RouteRegion, COUNT(*) AS ShipmentCount, SUM(CASE WHEN IsDelayed = 1 THEN 1 ELSE 0 END) AS DelayedCount FROM shipments GROUP BY RouteRegion) SELECT RouteRegion, ShipmentCount, ROUND(100.0 * DelayedCount / ShipmentCount, 2) AS DelayRate FROM region_kpi ORDER BY DelayRate DESC, RouteRegion;', ['CTE 先算分子分母。', '外层计算百分比。', '按 DelayRate 降序。'], 'RegionRisk 展示区域延误率。'),
-        sql('用 CTE 计算各区域货损率，保留货损率大于 8% 的区域。', 'WITH region_damage AS (SELECT RouteRegion, COUNT(*) AS ShipmentCount, SUM(CASE WHEN IsDamaged = 1 THEN 1 ELSE 0 END) AS DamagedCount FROM shipments GROUP BY RouteRegion) SELECT RouteRegion, ShipmentCount, ROUND(100.0 * DamagedCount / ShipmentCount, 2) AS DamageRate FROM region_damage WHERE 100.0 * DamagedCount / ShipmentCount > 8 ORDER BY DamageRate DESC, RouteRegion;', ['先汇总货损数。', '外层筛比例。', '阈值为 8%。'], 'ActionPlan 只保留高货损区域。'),
+        sql('用 CTE 计算各区域货损率，保留货损率大于 2.5% 的区域。', 'WITH region_damage AS (SELECT RouteRegion, COUNT(*) AS ShipmentCount, SUM(CASE WHEN IsDamaged = 1 THEN 1 ELSE 0 END) AS DamagedCount FROM shipments GROUP BY RouteRegion) SELECT RouteRegion, ShipmentCount, ROUND(100.0 * DamagedCount / ShipmentCount, 2) AS DamageRate FROM region_damage WHERE 100.0 * DamagedCount / ShipmentCount > 2.5 ORDER BY DamageRate DESC, RouteRegion;', ['先汇总货损数。', '外层筛比例。', '阈值为 2.5%。'], 'ActionPlan 只保留高货损区域。'),
         sql('用 CTE 找出总运费最高的 5 个客户。', 'WITH client_cost AS (SELECT ClientName, SUM(FreightCostUSD) AS TotalFreight FROM shipments GROUP BY ClientName) SELECT ClientName, ROUND(TotalFreight, 2) AS TotalFreight FROM client_cost ORDER BY TotalFreight DESC, ClientName LIMIT 5;', ['先按客户汇总。', '外层排序。', 'LIMIT 5。'], 'ClientPerformance 的重点客户清单一致。')
       ]
     }),
@@ -106,7 +106,7 @@
       concepts: ['NULL 使用 IS NULL。', '主键重复用 GROUP BY + HAVING 检查。', '业务状态与标志字段要交叉验证。'], cards: ['检查不等于删除。', '质量问题要保留原因和数量。'],
       questions: [
         sql('统计运单号、承运商、路线三个关键字段的缺失数量。', 'SELECT SUM(CASE WHEN ShipmentID IS NULL OR ShipmentID = \'\' THEN 1 ELSE 0 END) AS MissingShipmentID, SUM(CASE WHEN Carrier IS NULL OR Carrier = \'\' THEN 1 ELSE 0 END) AS MissingCarrier, SUM(CASE WHEN Route IS NULL OR Route = \'\' THEN 1 ELSE 0 END) AS MissingRoute FROM shipments;', ['每个字段单独计数。', '同时检查 NULL 和空文本。', '使用三个 SUM(CASE WHEN ...)。'], 'FormulaRef 记录关键字段缺失检查。'),
-        sql('查找重复的 ShipmentID 及重复次数。', 'SELECT ShipmentID, COUNT(*) AS DuplicateCount FROM shipments GROUP BY ShipmentID HAVING COUNT(*) > 1 ORDER BY DuplicateCount DESC, ShipmentID;', ['按主键分组。', '聚合后用 HAVING。', 'HAVING COUNT(*) > 1。'], 'RawData 主键唯一性通过验证。'),
+        sql('生成 ShipmentID 重复校验摘要，显示重复运单数和唯一性状态。', "SELECT COUNT(*) AS DuplicateShipmentCount, CASE WHEN COUNT(*) = 0 THEN '通过：无重复 ShipmentID' ELSE '需处理：存在重复 ShipmentID' END AS UniquenessCheck FROM (SELECT ShipmentID FROM shipments GROUP BY ShipmentID HAVING COUNT(*) > 1);", ['子查询先定位重复运单号。', '外层 COUNT(*) 汇总重复运单数。', '用 CASE WHEN 输出可读的唯一性状态。'], 'RawData 主键唯一性检查有明确、可导出的审计结论。'),
         sql('统计状态为 Delayed 但 IsDelayed 未标记为 1 的逻辑冲突数量。', "SELECT COUNT(*) AS ConflictCount FROM shipments WHERE Status = 'Delayed' AND COALESCE(IsDelayed, 0) <> 1;", ['对照文本状态和标志字段。', '空值用 COALESCE 转为 0。', "Status = 'Delayed' AND COALESCE(IsDelayed,0) <> 1。"], '数据质量报告记录状态冲突。')
       ]
     }),

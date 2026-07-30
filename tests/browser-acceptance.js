@@ -78,13 +78,15 @@
 
   async function run() {
     passed = 0; failed = 0; updateSummary(); logNode.innerHTML = ''; statusNode.textContent = '运行中';
-    localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ANIMATION_KEY);
+    localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(`${STORAGE_KEY}-backup`); localStorage.removeItem(ANIMATION_KEY);
     try {
       let context = await loadSchool();
       assert(location.protocol.startsWith('http'), '验收页通过 HTTP 运行');
       assert(context.diagnostics.storageKey === STORAGE_KEY, '测试进度与正式学习进度隔离');
       assert(context.engine.formulaValuesEqual(0.864, 0.8639, 'percent'), 'Excel 百分比容差覆盖 86.40% 与 86.39%');
       assert(context.engine.compareQueryResults({ columns: ['cnt', 'carrier'], values: [[2, 'DHL']] }, { columns: ['Carrier', 'ShipmentCount'], values: [['DHL', 2]] }), 'SQL 判题忽略无关别名与字段顺序');
+      const sqlAudit = context.diagnostics.auditSqlStandardResults();
+      assert(sqlAudit.length === 30 && sqlAudit.every(item => item.rows > 0 && item.columns > 0 && item.exportable), '30 道 SQL 标准答案均返回真实结果且可导出');
       let mutationBlocked = false;
       try { context.engine.assertReadonlySql('WITH x AS (SELECT 1) DELETE FROM shipments;'); } catch { mutationBlocked = true; }
       assert(mutationBlocked, 'SQL 只读保护阻断 WITH 包装的删除语句');
