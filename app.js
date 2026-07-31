@@ -111,10 +111,14 @@ function attemptsExhausted(id, index) { return !state.answers[answerKey(id, inde
 function saveDraft(id, index, value) { state.drafts[answerKey(id, index)] = String(value ?? ''); saveState(); }
 function resetPractice(kind) {
   const stateId = `active${kind[0].toUpperCase()}${kind.slice(1)}`; const indexKey = `${kind}Question`; const id = state[stateId]; const index = state[indexKey]; const key = answerKey(id, index);
-  if (!attemptsExhausted(id, index)) return;
-  delete state.attempts[key]; delete state.hints[`hint-${id}-${index}`]; delete state.feedbacks[key]; delete state.drafts[key]; saveState();
+  if (!state.answers[key] && !attemptsExhausted(id, index)) return;
+  delete state.answers[key]; delete state.attempts[key]; delete state.hints[`hint-${id}-${index}`]; delete state.feedbacks[key]; delete state.drafts[key];
+  if (!lessonComplete(id)) delete state.lessonCompletedAt[id];
+  if (kind === 'sql') { sqlRuntime.lastResult = null; sqlRuntime.lastResultKey = null; }
+  saveState();
   if (kind === 'sql') renderSqlLab(); else if (kind === 'excel') renderExcelLab(); else renderBiLab();
-  toast('本题已重新开放，可以输入参考答案并再次练习。', 'success');
+  updateProgress(); refreshLearningSurfaces();
+  toast('本题已重新开放，可以再次完成练习。', 'success');
 }
 function saveFeedback(id, index, feedback) {
   const question = lessonFor(id)?.questions[index];
@@ -354,7 +358,7 @@ function renderSqlLab() {
     try { if (sqlRuntime.db) expected = runSql(question.answer); } catch { /* 标准答案不依赖结果计算也可展示 */ }
     saveFeedback(id, index, { type: 'warning', message: '本题已达到 3 次尝试上限，下面是可直接复现的参考解法。', solution: sqlReferenceSolution(question, expected) });
   }
-  $('#retry-sql').classList.toggle('hidden', !attemptsExhausted(id, index));
+  $('#retry-sql').classList.toggle('hidden', !(state.answers[key] || attemptsExhausted(id, index)));
   applyFeedback(id, index, '#sql-feedback');
   renderPracticeNote('#sql-practice-note', id, index, 'sql');
   $('#run-sql').disabled = Boolean(state.answers[key] || attemptsExhausted(id, index)); $('#run-sql').textContent = state.answers[key] ? '✓ 本题已通过' : attemptsExhausted(id, index) ? '已达 3 次上限' : '▶ 执行查询';
@@ -488,7 +492,7 @@ function renderExcelLab() {
   $('#formula-input').value = state.drafts[key] || ''; $('#formula-input').disabled = done || exhausted; $('#formula-input').placeholder = '输入以 = 开头的 Excel 公式'; $('#validate-formula').disabled = done || exhausted; $('#validate-formula').textContent = done ? '本题已通过' : exhausted ? '已达 3 次上限' : '验证公式';
   $('#formula-result').textContent = isFormula ? '输入公式后，系统将基于 200 行真实样本计算。' : '请选择最符合真实作品复现要求的答案。'; $('#formula-feedback-title').textContent = isFormula ? '公式反馈' : '构建反馈'; $('#formula-feedback').textContent = isFormula ? '支持 COUNTIF(S)、SUMIFS、AVERAGEIFS；按真实样本结果判题。' : '选择后会显示你的答案、标准答案、判断依据和作品检查点。';
   if (exhausted && !state.feedbacks[key]?.solution) saveFeedback(id, index, { type: 'warning', title: '已达到尝试上限', message: '本题已达到 3 次尝试上限，下面给出可直接复现的参考答案。', resultText: `解题思路：${question.hints.join(' ')}`, solution: question.answer });
-  $('.exercise-note').classList.remove('feedback-success', 'feedback-error', 'feedback-warning'); $('#show-formula-answer').classList.toggle('hidden', !revealable); $('#show-formula-answer').textContent = isFormula ? '查看参考公式' : '查看标准答案'; $('#retry-excel').classList.toggle('hidden', !exhausted);
+  $('.exercise-note').classList.remove('feedback-success', 'feedback-error', 'feedback-warning'); $('#show-formula-answer').classList.toggle('hidden', !revealable); $('#show-formula-answer').textContent = isFormula ? '查看参考公式' : '查看标准答案'; $('#retry-excel').classList.toggle('hidden', !(done || exhausted));
   $('#complete-excel').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; renderExcelPreview(); applyExcelFeedback(id, index); renderPracticeNote('#excel-practice-note', id, index, 'excel');
 }
 function markExcelAttempt(actual, inputFormula) {
@@ -527,7 +531,7 @@ function renderBiLab() {
   const exhausted = attemptsExhausted(id, index); const done = Boolean(state.answers[key]);
   if (exhausted && !state.feedbacks[key]?.solution) saveFeedback(id, index, { type: 'warning', title: '已达到尝试上限', message: '本题已达到 3 次尝试上限，下面给出可直接复现的参考答案。', resultText: `判断依据：${question.explanation}`, solution: question.answer });
   $('#bi-question-card').innerHTML = `<span class="question-label">练习 ${index + 1} / 3 · 尝试 ${attemptsFor(id, index)} / 3 ${done ? '· 已通过 ✓' : exhausted ? '· 已达上限' : ''}</span><h3>${escapeHtml(question.task)}</h3><p class="practice-checkpoint"><b>作品检查点：</b>${escapeHtml(question.checkpoint)}</p>${renderHintSection(id, index, question, 'bi')}`;
-  $('#bi-choice-options').innerHTML = renderChoiceOptions(question, 'bi', done || exhausted); $('#retry-bi').classList.toggle('hidden', !exhausted); $('#complete-bi').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; applyBiFeedback(id, index); renderPracticeNote('#bi-practice-note', id, index, 'bi'); renderBiCharts();
+  $('#bi-choice-options').innerHTML = renderChoiceOptions(question, 'bi', done || exhausted); $('#retry-bi').classList.toggle('hidden', !(done || exhausted)); $('#complete-bi').textContent = lessonComplete(id) ? '本课已完成 ✓' : `完成本课 (${completedQuestions(id)}/3)`; applyBiFeedback(id, index); renderPracticeNote('#bi-practice-note', id, index, 'bi'); renderBiCharts();
 }
 function sqlRows(query) { const result = runSql(query); return (result.values || []).map(row => Object.fromEntries(result.columns.map((column, index) => [column, row[index]]))); }
 function renderBiCharts() {

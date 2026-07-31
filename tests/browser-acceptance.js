@@ -107,6 +107,12 @@
       assert(context.diagnostics.isLessonUnlocked('S02'), 'S01 完成后自动解锁 S02');
       assert(!context.doc.querySelector('#export-sql-csv').disabled && !context.doc.querySelector('#export-sql-excel').disabled, 'SQL 正确结果保留 CSV 与 Excel 导出入口');
       assert(context.doc.querySelector('#sql-results').textContent.trim().length > 0, 'SQL 正确结果在完成题目后仍保留在结果区');
+      click(context.doc, '#retry-sql');
+      await waitFor(() => !context.diagnostics.getState().answers['S01-2'], '已通过的 SQL 题可重新练习');
+      assert(!context.doc.querySelector('#sql-editor').disabled && !context.doc.querySelector('#run-sql').disabled, '重新练习后 SQL 编辑器与执行按钮恢复可用');
+      setInput(context.doc.querySelector('#sql-editor'), context.diagnostics.sqlLessons.S01.questions[2].answer);
+      click(context.doc, '#run-sql');
+      await waitFor(() => context.diagnostics.getState().answers['S01-2'], '重新作答后 SQL 题可再次通过');
 
       context = await loadSchool();
       assert(context.diagnostics.lessonComplete('S01'), '刷新后保留 S01 完成状态');
