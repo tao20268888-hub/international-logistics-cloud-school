@@ -11,6 +11,12 @@ const STORAGE_KEY = requestedStorageKey && /^il-cloud-school-[a-z0-9-]+$/i.test(
 const SQL_DATA_URL = 'data/logistics_training.sqlite';
 const SQL_WASM_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/';
 const NUMBER_FORMAT = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const NOTE_ATTACHMENT_DB = 'il-cloud-school-note-attachments-v1';
+const NOTE_ATTACHMENT_STORE = 'attachments';
+const NOTE_ATTACHMENT_LIMIT = 5;
+const NOTE_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const NOTE_ATTACHMENT_ACCEPT = '.doc,.docx,.pdf,.xls,.xlsx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const NOTE_ATTACHMENT_EXTENSIONS = new Set(['doc', 'docx', 'pdf', 'xls', 'xlsx']);
 const labels = { home: '首页 / 学习总览', path: '学习路径 / 30课', sql: '实验室 / SQL', excel: '实验室 / Excel', bi: '实验室 / BI', map: '知识图谱 / 30课', review: '学习闭环 / 错题复习', notes: '学习闭环 / 我的知识笔记' };
 const rawHeaders = ['ShipmentID', 'ClientName', 'Route', 'RouteRegion', 'TransportMode', 'TransportModeZH', 'Status', 'Carrier', 'StatusZH', 'OrderDate', 'PickupDate', 'DepartureDate', 'TransitHubDate', 'ArrivalPortDate', 'CustomsClearanceDate', 'EstimatedDeliveryDate', 'ActualDeliveryDate', 'PODConfirmDate', 'FreightCostUSD', 'ChargeableWeightKG', 'DelayHours', 'TotalTransitHours', 'DelayCategory', 'Month', 'Quarter', 'IsHighValue', 'IsOnTime', 'IsDelayed', 'IsOutlier_3Sigma', 'CongestionIndex', 'RouteSaturation', 'FirstMileHours', 'LineHaulHours', 'CustomsHours', 'LastMileHours', 'DoD', 'BaseFreight', 'FuelSurcharge', 'DetentionFee', 'CustomsDuty', 'GrossWeightKG', 'WeightRatio', 'DamageLevel', 'IsDamaged', 'IsLost', 'ClaimStatus', 'IsClaim', 'ClaimAmount', 'IsAbnormalCost'];
 
@@ -84,10 +90,84 @@ function formatNoteTime(value) {
   if (!value) return '尚未保存';
   const date = new Date(value); return Number.isNaN(date.getTime()) ? '已保存' : `更新于 ${date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
 }
+let noteAttachmentDbPromise;
+function openNoteAttachmentDb() {
+  if (!('indexedDB' in window)) return Promise.reject(new Error('当前浏览器不支持本机附件保存'));
+  if (!noteAttachmentDbPromise) noteAttachmentDbPromise = new Promise((resolve, reject) => {
+    const request = window.indexedDB.open(NOTE_ATTACHMENT_DB, 1);
+    request.onupgradeneeded = () => {
+      const store = request.result.createObjectStore(NOTE_ATTACHMENT_STORE, { keyPath: 'id' });
+      store.createIndex('noteKey', 'noteKey', { unique: false });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('无法打开本机附件库'));
+  });
+  return noteAttachmentDbPromise;
+}
+function attachmentFileLabel(bytes) {
+  if (!Number.isFinite(bytes)) return '';
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+function isSupportedNoteFile(file) {
+  const extension = String(file?.name || '').split('.').pop().toLowerCase();
+  return NOTE_ATTACHMENT_EXTENSIONS.has(extension);
+}
+async function getNoteAttachments(id, index) {
+  const db = await openNoteAttachmentDb(); const noteKey = answerKey(id, index);
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(NOTE_ATTACHMENT_STORE, 'readonly').objectStore(NOTE_ATTACHMENT_STORE).index('noteKey').getAll(noteKey);
+    request.onsuccess = () => resolve((request.result || []).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))));
+    request.onerror = () => reject(request.error || new Error('无法读取附件'));
+  });
+}
+async function saveNoteAttachments(id, index, files) {
+  const selected = Array.from(files || []); const existing = await getNoteAttachments(id, index);
+  if (!selected.length) return 0;
+  if (existing.length + selected.length > NOTE_ATTACHMENT_LIMIT) throw new Error(`每题最多保留 ${NOTE_ATTACHMENT_LIMIT} 个附件`);
+  selected.forEach(file => {
+    if (!isSupportedNoteFile(file)) throw new Error('仅支持 Word、PDF 或 Excel 文件');
+    if (file.size > NOTE_ATTACHMENT_MAX_BYTES) throw new Error('单个附件不能超过 10 MB');
+  });
+  const db = await openNoteAttachmentDb(); const noteKey = answerKey(id, index);
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(NOTE_ATTACHMENT_STORE, 'readwrite');
+    selected.forEach(file => transaction.objectStore(NOTE_ATTACHMENT_STORE).put({ id: `${noteKey}-${window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`, noteKey, courseId: id, questionIndex: index, name: file.name, type: file.type, size: file.size, updatedAt: new Date().toISOString(), file }));
+    transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error || new Error('附件保存失败')); transaction.onabort = () => reject(transaction.error || new Error('附件保存失败'));
+  });
+  return selected.length;
+}
+async function getNoteAttachment(attachmentId) {
+  const db = await openNoteAttachmentDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(NOTE_ATTACHMENT_STORE, 'readonly').objectStore(NOTE_ATTACHMENT_STORE).get(attachmentId);
+    request.onsuccess = () => resolve(request.result || null); request.onerror = () => reject(request.error || new Error('无法读取附件'));
+  });
+}
+async function deleteNoteAttachment(attachmentId) {
+  const db = await openNoteAttachmentDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(NOTE_ATTACHMENT_STORE, 'readwrite').objectStore(NOTE_ATTACHMENT_STORE).delete(attachmentId);
+    request.onsuccess = () => resolve(); request.onerror = () => reject(request.error || new Error('附件删除失败'));
+  });
+}
+async function downloadNoteAttachment(attachmentId) {
+  const attachment = await getNoteAttachment(attachmentId); if (!attachment?.file) throw new Error('附件不存在或已被移除');
+  const url = URL.createObjectURL(attachment.file); const link = document.createElement('a'); link.href = url; link.download = attachment.name; link.style.display = 'none'; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function renderNoteAttachments(id, index, container) {
+  if (!container) return;
+  const key = answerKey(id, index); container.innerHTML = '<span class="note-attachment-loading">正在读取附件…</span>';
+  try {
+    const attachments = await getNoteAttachments(id, index); if (container.dataset.noteAttachmentKey !== key) return;
+    container.innerHTML = attachments.length ? attachments.map(attachment => `<article class="note-attachment-row"><div class="note-attachment-info"><b title="${escapeHtml(attachment.name)}">${escapeHtml(attachment.name)}</b><span>${attachmentFileLabel(attachment.size)} · ${formatNoteTime(attachment.updatedAt)}</span></div><div class="note-attachment-actions"><button class="text-button" data-download-note-attachment="${escapeHtml(attachment.id)}" type="button">下载</button><button class="text-button note-attachment-remove" data-delete-note-attachment="${escapeHtml(attachment.id)}" data-note-id="${id}" data-note-index="${index}" type="button">移除</button></div></article>`).join('') : '<span class="note-attachment-empty">还没有上传参考资料。</span>';
+  } catch (error) { container.innerHTML = `<span class="note-attachment-error">附件暂时无法读取：${escapeHtml(error.message || '请稍后重试')}</span>`; }
+}
 function renderPracticeNote(selector, id, index, type) {
   const node = $(selector); if (!node) return;
   const note = noteFor(id, index); const course = courseById[id];
-  node.innerHTML = `<section class="knowledge-note knowledge-note-${type}"><header><div><span class="knowledge-note-kicker">KNOWLEDGE CAPTURE · ${id} / 练习 ${index + 1}</span><h3>本题知识笔记</h3></div><button class="outline-button" data-save-note="${id}" data-note-index="${index}" type="button">保存笔记</button></header><p>把 AI 的解释、自己的易错点或复现步骤记在这里。内容会和本题一起保存，可随时修改。</p><textarea data-knowledge-note="${id}" data-note-index="${index}" aria-label="${course.title} 练习 ${index + 1} 的知识笔记" placeholder="例如：COUNT(*) 统计的是分组后的运单数量；别名 ShipmentCount 才能用于排序。">${escapeHtml(note?.content || '')}</textarea><footer><span>${note?.content ? formatNoteTime(note.updatedAt) : '尚未记录：把本题的关键理解留在这里'}</span><button class="text-button ${note?.content ? '' : 'hidden'}" data-delete-note="${id}" data-note-index="${index}" type="button">清空本题笔记</button></footer></section>`;
+  const key = answerKey(id, index);
+  node.innerHTML = `<section class="knowledge-note knowledge-note-${type}"><header><div><span class="knowledge-note-kicker">KNOWLEDGE CAPTURE · ${id} / 练习 ${index + 1}</span><h3>本题知识笔记</h3></div><button class="outline-button" data-save-note="${id}" data-note-index="${index}" type="button">保存笔记</button></header><p>把 AI 的解释、自己的易错点或复现步骤记在这里。内容会和本题一起保存，可随时修改。</p><textarea data-knowledge-note="${id}" data-note-index="${index}" aria-label="${course.title} 练习 ${index + 1} 的知识笔记" placeholder="例如：COUNT(*) 统计的是分组后的运单数量；别名 ShipmentCount 才能用于排序。">${escapeHtml(note?.content || '')}</textarea><footer><span>${note?.content ? formatNoteTime(note.updatedAt) : '尚未记录：把本题的关键理解留在这里'}</span><button class="text-button ${note?.content ? '' : 'hidden'}" data-delete-note="${id}" data-note-index="${index}" type="button">清空本题笔记</button></footer><section class="note-attachments" aria-label="本题参考资料附件"><div class="note-attachments-head"><div><b>参考资料附件</b><small>支持 Word、PDF、Excel；单个不超过 10 MB</small></div><label class="note-upload-button">上传文件<input data-note-file-input="${id}" data-note-index="${index}" type="file" accept="${NOTE_ATTACHMENT_ACCEPT}" multiple></label></div><div class="note-attachment-list" data-note-attachment-key="${key}" aria-live="polite"></div><p class="note-attachment-local">附件仅保存在当前浏览器本机，不会上传到 GitHub 或公开网站。</p></section></section>`;
+  renderNoteAttachments(id, index, node.querySelector('[data-note-attachment-key]'));
 }
 function lessonQuestionCount(id) { return lessonFor(id)?.questions.length || 0; }
 function completedQuestions(id) { return Array.from({ length: lessonQuestionCount(id) }, (_, index) => state.answers[answerKey(id, index)] === true).filter(Boolean).length; }
@@ -578,6 +658,8 @@ function bindEvents() {
     const excelChoice = event.target.closest('[data-excel-choice]'); if (excelChoice) { markGuidedAttempt('excel', excelChoice.dataset.excelChoice); return; }
     const biChoice = event.target.closest('[data-bi-choice]'); if (biChoice) { markGuidedAttempt('bi', biChoice.dataset.biChoice); return; }
     const reviewButton = event.target.closest('[data-review-key]'); if (reviewButton?.dataset.reviewKey) { startMistakeReview(reviewButton.dataset.reviewKey); }
+    const downloadAttachmentButton = event.target.closest('[data-download-note-attachment]'); if (downloadAttachmentButton) { downloadNoteAttachment(downloadAttachmentButton.dataset.downloadNoteAttachment).catch(error => toast(error.message || '附件下载失败', 'warning')); return; }
+    const deleteAttachmentButton = event.target.closest('[data-delete-note-attachment]'); if (deleteAttachmentButton) { const id = deleteAttachmentButton.dataset.noteId; const index = Number(deleteAttachmentButton.dataset.noteIndex); deleteNoteAttachment(deleteAttachmentButton.dataset.deleteNoteAttachment).then(() => { const list = document.querySelector(`[data-note-attachment-key="${answerKey(id, index)}"]`); renderNoteAttachments(id, index, list); toast('附件已移除。'); }).catch(error => toast(error.message || '附件移除失败', 'warning')); return; }
     const saveNoteButton = event.target.closest('[data-save-note]'); if (saveNoteButton) { const id = saveNoteButton.dataset.saveNote; const index = Number(saveNoteButton.dataset.noteIndex); const input = document.querySelector(`[data-knowledge-note="${id}"][data-note-index="${index}"]`); saveKnowledgeNote(id, index, input?.value || ''); renderPracticeNote(id.startsWith('S') ? '#sql-practice-note' : id.startsWith('E') ? '#excel-practice-note' : '#bi-practice-note', id, index, lessonType(id)); renderKnowledgeNotes(); toast('本题知识笔记已保存。', 'success'); return; }
     const deleteNoteButton = event.target.closest('[data-delete-note]'); if (deleteNoteButton) { const id = deleteNoteButton.dataset.deleteNote; const index = Number(deleteNoteButton.dataset.noteIndex); saveKnowledgeNote(id, index, ''); renderKnowledgeNotes(); if (state.activeSql === id) renderPracticeNote('#sql-practice-note', id, index, 'sql'); if (state.activeExcel === id) renderPracticeNote('#excel-practice-note', id, index, 'excel'); if (state.activeBi === id) renderPracticeNote('#bi-practice-note', id, index, 'bi'); toast('本题知识笔记已清空。'); return; }
     const openNoteButton = event.target.closest('[data-open-note]'); if (openNoteButton) { const note = state.knowledgeNotes[openNoteButton.dataset.openNote]; if (note) { enterLesson(note.id, note.index); setTimeout(() => document.querySelector(`[data-knowledge-note="${note.id}"][data-note-index="${note.index}"]`)?.focus(), 60); } return; }
@@ -592,6 +674,7 @@ function bindEvents() {
   $('#copy-sql').addEventListener('click', async () => { const value = $('#sql-editor').value; try { await navigator.clipboard.writeText(value); } catch { $('#sql-editor').select(); document.execCommand('copy'); } $('#copy-sql').textContent = '已复制 ✓'; setTimeout(() => { $('#copy-sql').textContent = '复制'; }, 1400); });
   $('#sql-editor').addEventListener('input', event => saveDraft(state.activeSql, state.sqlQuestion, event.target.value)); $('#reset-sql').addEventListener('click', () => { const key = answerKey(state.activeSql, state.sqlQuestion); state.drafts[key] = ''; if (!state.answers[key]) delete state.feedbacks[key]; saveState(); renderSqlLab(); });
   document.addEventListener('input', event => { const input = event.target.closest('[data-knowledge-note]'); if (!input) return; saveKnowledgeNote(input.dataset.knowledgeNote, Number(input.dataset.noteIndex), input.value); });
+  document.addEventListener('change', event => { const input = event.target.closest('[data-note-file-input]'); if (!input) return; const id = input.dataset.noteFileInput; const index = Number(input.dataset.noteIndex); const files = Array.from(input.files || []); input.value = ''; saveNoteAttachments(id, index, files).then(count => { const list = document.querySelector(`[data-note-attachment-key="${answerKey(id, index)}"]`); renderNoteAttachments(id, index, list); toast(`已保存 ${count} 个参考附件。`, 'success'); }).catch(error => toast(error.message || '附件保存失败', 'warning')); });
   $('#retry-sql').addEventListener('click', () => resetPractice('sql'));
   $('#fullscreen-sql').addEventListener('click', () => { const workspace = $('.sql-workspace'); const active = workspace.classList.toggle('is-fullscreen'); document.body.classList.toggle('sql-fullscreen-open', active); $('#fullscreen-sql').textContent = active ? '退出全屏' : '全屏'; if (active) $('#sql-editor').focus(); });
   $('#complete-sql').addEventListener('click', () => lessonComplete(state.activeSql) ? toast('本课已完成，下一课已自动解锁。', 'success') : toast(`还差 ${3 - completedQuestions(state.activeSql)} 道练习。`, 'warning'));
